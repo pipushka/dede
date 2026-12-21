@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useRef } from "react";
-import type { ReactNode } from "react";
 import { LABEL_H, NODE_H, NODE_W, PLATE_H, type Layout } from "./layout";
 import type { AppState, Character } from "./types";
 import { clamp, fullName, lineageOf, plateBackground, speciesLabel, textOn } from "./utils";
@@ -20,91 +19,30 @@ interface ContentProps {
   matches: Set<string> | null;
 }
 
-const EDGE = "#9AA79F";
-const PARTNER_EDGE = "#B8B5AA";
+// Линии намеренно строгие: только прямые горизонтальные и вертикальные
+// сегменты с прямыми углами. Никаких кривых Безье и «верёвочных» изгибов.
+const EDGE = "#A7AAA5";
+const PARTNER_EDGE = "#B9B7AD";
 const PLUS_COLOR = "#D8D5CC";
-
-type Point = { x: number; y: number };
-type Segment = { a: Point; b: Point };
-
-function cubicPoint(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
-  const u = 1 - t;
-  const a = u * u * u;
-  const b = 3 * u * u * t;
-  const c = 3 * u * t * t;
-  const d = t * t * t;
-  return {
-    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
-    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
-  };
-}
-
-function sampleCubic(p0: Point, p1: Point, p2: Point, p3: Point, steps = 18): Point[] {
-  return Array.from({ length: steps + 1 }, (_, index) => cubicPoint(p0, p1, p2, p3, index / steps));
-}
-
-function orientation(a: Point, b: Point, c: Point): number {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
-function segmentsCross(a: Segment, b: Segment): boolean {
-  const o1 = orientation(a.a, a.b, b.a);
-  const o2 = orientation(a.a, a.b, b.b);
-  const o3 = orientation(b.a, b.b, a.a);
-  const o4 = orientation(b.a, b.b, a.b);
-  return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
-}
-
-function pointInsideRect(point: Point, rect: { left: number; right: number; top: number; bottom: number }): boolean {
-  return point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom;
-}
-
-function pointSegmentDistance(point: Point, segment: Segment): number {
-  const dx = segment.b.x - segment.a.x;
-  const dy = segment.b.y - segment.a.y;
-  const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return Math.hypot(point.x - segment.a.x, point.y - segment.a.y);
-  const t = Math.max(0, Math.min(1, ((point.x - segment.a.x) * dx + (point.y - segment.a.y) * dy) / lengthSquared));
-  const projection = { x: segment.a.x + t * dx, y: segment.a.y + t * dy };
-  return Math.hypot(point.x - projection.x, point.y - projection.y);
-}
-
-function segmentDistance(a: Segment, b: Segment): number {
-  if (segmentsCross(a, b)) return 0;
-  return Math.min(
-    pointSegmentDistance(a.a, b),
-    pointSegmentDistance(a.b, b),
-    pointSegmentDistance(b.a, a),
-    pointSegmentDistance(b.b, a),
-  );
-}
 
 const TreeContent = memo(function TreeContent({ chars, state, layout, s, selectedId, lineage, matches }: ContentProps) {
   const R = Math.round;
   const N = (value: number) => Number((value * s).toFixed(2));
-  const lineWidth = Math.max(0.8, 1.25 * s);
+  const lineWidth = Math.max(0.75, 1.15 * s);
   const dimmed = (id: string) => (selectedId !== null && lineage !== null && !lineage.has(id)) || (matches !== null && !matches.has(id));
-  const edgeOpacity = (ids: string[]) => ids.some((id) => !dimmed(id)) ? 0.8 : 0.1;
-  const paths: ReactNode[] = [];
-
+  const edgeOpacity = (ids: string[]) => ids.some((id) => !dimmed(id)) ? 0.78 : 0.1;
+  const paths: React.ReactNode[] = [];
   const plus = (x: number, y: number, key: string, opacity: number) => (
-    <text
-      key={key}
-      x={N(x)}
-      y={N(y)}
-      textAnchor="middle"
-      dominantBaseline="central"
-      fill={PLUS_COLOR}
-      fontSize={Math.max(8, 12 * s)}
-      fontWeight="700"
-      stroke="#323232"
-      strokeWidth={Math.max(0.7, 1.1 * s)}
-      paintOrder="stroke"
-      opacity={opacity}
-    >+</text>
+    <text key={key} x={N(x)} y={N(y)} textAnchor="middle" dominantBaseline="central"
+      fill={PLUS_COLOR} fontSize={Math.max(8, 11 * s)} fontWeight="700"
+      stroke="#323232" strokeWidth={Math.max(0.6, 0.9 * s)} paintOrder="stroke" opacity={opacity}>+</text>
+  );
+  const orthogonal = (key: string, d: string, color: string, opacity: number) => (
+    <path key={key} d={d} fill="none" stroke={color} strokeWidth={lineWidth}
+      strokeLinecap="butt" strokeLinejoin="miter" opacity={opacity} />
   );
 
-  // Партнёрские группы: плюс размещается в реальном промежутке между карточками.
+  // Плюсы в сетке партнёров. Они не заменяют линии происхождения.
   const groupedPairKeys = new Set<string>();
   layout.partnerGroups.forEach(({ hub, partners }) => {
     const hp = layout.pos[hub];
@@ -113,178 +51,102 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       const pp = layout.pos[partnerId];
       if (!pp) return;
       groupedPairKeys.add([hub, partnerId].sort().join("|"));
-      const gapX = pp.x < hp.x
-        ? pp.x + NODE_W + (hp.x - (pp.x + NODE_W)) / 2
-        : hp.x + NODE_W + (pp.x - (hp.x + NODE_W)) / 2;
+      const left = pp.x < hp.x ? pp : hp;
+      const right = pp.x < hp.x ? hp : pp;
+      const gapX = (left.x + NODE_W + right.x) / 2;
       const markerY = pp.y + LABEL_H + PLATE_H / 2;
       paths.push(plus(gapX, markerY, `group-plus-${hub}-${partnerId}-${index}`, edgeOpacity([hub, partnerId])));
     });
   });
 
-  // Партнёрские пары вне многострочной сетки.
+  // Пары родителей не получают отдельный знак партнёрства поверх генетической связи.
+  const coParentKeys = new Set<string>();
+  chars.forEach((child) => {
+    const parents = Array.from(new Set((child.parents || []).filter((id) => id !== child.id && Boolean(layout.pos[id])))).slice(0, 2).sort();
+    if (parents.length === 2) coParentKeys.add(parents.join("|"));
+  });
+
+  // Партнёрские связи: в одном ряду — короткая прямая; между рядами —
+  // прямоугольная трасса с одним горизонтальным участком, без плавных дуг.
   layout.partnerPairs.forEach(([a, b]) => {
-    if (groupedPairKeys.has([a, b].sort().join("|"))) return;
-    const pa = layout.pos[a];
-    const pb = layout.pos[b];
+    const pairKey = [a, b].sort().join("|");
+    if (groupedPairKeys.has(pairKey) || coParentKeys.has(pairKey)) return;
+    const pa = layout.pos[a], pb = layout.pos[b];
     if (!pa || !pb) return;
     const opacity = edgeOpacity([a, b]);
-    if (Math.abs(pa.y - pb.y) < 1) {
+    const sameRow = Math.abs(pa.y - pb.y) < 1;
+    if (sameRow) {
       const left = pa.x <= pb.x ? pa : pb;
       const right = pa.x <= pb.x ? pb : pa;
-      const leftEdge = left.x + NODE_W;
-      const rightEdge = right.x;
-      const midX = (leftEdge + rightEdge) / 2;
-      const midY = left.y + LABEL_H + PLATE_H / 2;
-      if (rightEdge - leftEdge > 14) {
-        paths.push(
-          <path
-            key={`pair-line-${a}-${b}`}
-            d={`M${N(leftEdge)} ${N(midY)}H${N(rightEdge)}`}
-            fill="none"
-            stroke={PARTNER_EDGE}
-            strokeWidth={lineWidth}
-            strokeLinecap="round"
-            opacity={opacity}
-          />,
-        );
-      }
-      paths.push(plus(midX, midY, `pair-plus-${a}-${b}`, opacity));
+      const x1 = left.x + NODE_W;
+      const x2 = right.x;
+      const y = left.y + LABEL_H + PLATE_H / 2;
+      if (x2 > x1 + 8) paths.push(orthogonal(`pair-line-${pairKey}`, `M${N(x1)} ${N(y)}H${N(x2)}`, PARTNER_EDGE, opacity));
+      paths.push(plus((x1 + x2) / 2, y, `pair-plus-${pairKey}`, opacity));
     } else {
-      const start = { x: pa.x + NODE_W / 2, y: pa.y + NODE_H };
-      const end = { x: pb.x + NODE_W / 2, y: pb.y + NODE_H };
-      const midY = (start.y + end.y) / 2;
-      const curve = Math.max(8, Math.min(32, Math.abs(end.y - start.y) * 0.3));
-      const d = `M${N(start.x)} ${N(start.y)} C${N(start.x)} ${N(start.y + curve)} ${N(end.x)} ${N(end.y - curve)} ${N(end.x)} ${N(end.y)}`;
-      paths.push(
-        <path key={`pair-route-${a}-${b}`} d={d} fill="none" stroke={PARTNER_EDGE} strokeWidth={lineWidth} strokeLinecap="round" opacity={opacity} />,
-      );
-      paths.push(plus((start.x + end.x) / 2, midY, `pair-plus-${a}-${b}`, opacity));
+      const upper = pa.y < pb.y ? pa : pb;
+      const lower = pa.y < pb.y ? pb : pa;
+      const x1 = upper.x + NODE_W / 2;
+      const x2 = lower.x + NODE_W / 2;
+      const y1 = upper.y + NODE_H;
+      const y2 = lower.y;
+      const laneY = y1 + Math.max(8, (y2 - y1) * 0.5);
+      const d = `M${N(x1)} ${N(y1)}V${N(laneY)}H${N(x2)}V${N(y2)}`;
+      paths.push(orthogonal(`pair-route-${pairKey}`, d, PARTNER_EDGE, opacity));
+      paths.push(plus((x1 + x2) / 2, laneY, `pair-plus-${pairKey}`, opacity));
     }
   });
 
-  // ПРОИСХОЖДЕНИЕ: каждый ID родителя соединяется только с конкретным ребёнком.
-  // Нет общих семейных стволов, горизонтальных шин и слияния линий братьев/сестёр.
-  const parentIdsByChild = new Map<string, string[]>();
-  const childrenByParent = new Map<string, Character[]>();
+  // Каждый ребёнок получает собственный маршрут. Линии разных детей НЕ
+  // объединяются в общий ствол/шину. У одного родителя — одна вертикально-
+  // горизонтальная трасса; у двух — отдельная скоба для конкретного ребёнка.
   chars.forEach((child) => {
-    const parents = Array.from(new Set((child.parents || []).filter((id) => id !== child.id && Boolean(layout.pos[id])))).slice(0, 2);
-    if (!parents.length || !layout.pos[child.id]) return;
-    parentIdsByChild.set(child.id, parents);
-    parents.forEach((parentId) => {
-      const siblings = childrenByParent.get(parentId) || [];
-      if (!siblings.some((item) => item.id === child.id)) siblings.push(child);
-      childrenByParent.set(parentId, siblings);
-    });
-  });
+    const childPos = layout.pos[child.id];
+    if (!childPos) return;
+    const parentIds = Array.from(new Set((child.parents || []).filter((id) => id !== child.id && Boolean(layout.pos[id])))).slice(0, 2);
+    if (!parentIds.length) return;
+    const childX = childPos.x + NODE_W / 2;
+    const childTop = childPos.y;
+    const parentPositions = parentIds.map((id) => ({ id, p: layout.pos[id] })).filter((item) => item.p);
+    if (!parentPositions.length) return;
+    const opacity = edgeOpacity([child.id, ...parentIds]);
 
-  const obstacles = chars
-    .filter((character) => Boolean(layout.pos[character.id]))
-    .map((character) => {
-      const p = layout.pos[character.id];
-      return {
-        id: character.id,
-        rect: { left: p.x - 7, right: p.x + NODE_W + 7, top: p.y - 7, bottom: p.y + NODE_H + 7 },
-      };
-    });
-  const routedSegments: Segment[] = [];
+    if (parentPositions.length === 1) {
+      const parent = parentPositions[0].p;
+      const startX = parent.x + NODE_W / 2;
+      const startY = parent.y + NODE_H;
+      // Короткая прямоугольная трасса: вертикаль, горизонталь, вертикаль.
+      // Если узлы стоят на одной оси, остаётся одна чистая вертикальная линия.
+      if (Math.abs(startX - childX) < 1) {
+        paths.push(orthogonal(`parent-${parentPositions[0].id}-${child.id}`, `M${N(startX)} ${N(startY)}V${N(childTop)}`, EDGE, opacity));
+      } else {
+        const laneY = startY + Math.max(8, (childTop - startY) * 0.5);
+        const d = `M${N(startX)} ${N(startY)}V${N(laneY)}H${N(childX)}V${N(childTop)}`;
+        paths.push(orthogonal(`parent-${parentPositions[0].id}-${child.id}`, d, EDGE, opacity));
+      }
+      return;
+    }
 
-  // Стабильный порядок позволяет новому маршруту обходить уже проложенные.
-  const parentEntries = Array.from(childrenByParent.entries()).sort((a, b) => {
-    const pa = layout.pos[a[0]];
-    const pb = layout.pos[b[0]];
-    return (pa?.y ?? 0) - (pb?.y ?? 0) || (pa?.x ?? 0) - (pb?.x ?? 0);
-  });
-
-  parentEntries.forEach(([parentId, children]) => {
-    const parentPos = layout.pos[parentId];
-    if (!parentPos) return;
-    // Важно сохранять порядок X: так линии от одного родителя к разным детям
-    // идут веером и не перекрещиваются друг с другом из-за перестановки целей.
-    const orderedChildren = [...children].sort((a, b) => {
-      const pa = layout.pos[a.id];
-      const pb = layout.pos[b.id];
-      return pa.x - pb.x || pa.y - pb.y || a.id.localeCompare(b.id);
-    });
-    const sourceSpread = Math.min(42, NODE_W * 0.28);
-
-    orderedChildren.forEach((child, childIndex) => {
-      const childPos = layout.pos[child.id];
-      if (!childPos) return;
-      const parentIds = parentIdsByChild.get(child.id) || [parentId];
-      const orderedParents = [...parentIds].sort((a, b) => layout.pos[a].x - layout.pos[b].x || a.localeCompare(b));
-      const parentIndex = orderedParents.indexOf(parentId);
-      const sourceOffset = orderedChildren.length <= 1
-        ? 0
-        : -sourceSpread + (2 * sourceSpread * childIndex) / (orderedChildren.length - 1);
-      const targetOffset = orderedParents.length === 2 ? (parentIndex === 0 ? -19 : 19) : 0;
-      const start: Point = { x: parentPos.x + NODE_W / 2 + sourceOffset, y: parentPos.y + NODE_H };
-      const end: Point = { x: childPos.x + NODE_W / 2 + targetOffset, y: childPos.y };
-      const gap = end.y - start.y;
-      if (gap <= 1) return;
-
-      const handle = Math.min(48, gap * 0.34);
-      const bend = Math.min(24, Math.max(3, gap * 0.12));
-      const baseLane = (start.x + end.x) / 2;
-      const laneOffsets = [0, -28, 28, -56, 56, -88, 88, -124, 124, -164, 164, -212, 212, -268, 268];
-      const excludedIds = new Set([parentId, child.id]);
-      let best: { laneX: number; points: Point[]; score: number } | null = null;
-
-      laneOffsets.forEach((laneOffset) => {
-        const laneX = baseLane + laneOffset;
-        const p0 = start;
-        const p1 = { x: start.x, y: start.y + handle };
-        const p2 = { x: laneX, y: (start.y + end.y) / 2 - bend };
-        const p3 = { x: laneX, y: (start.y + end.y) / 2 };
-        const q1 = { x: laneX, y: (start.y + end.y) / 2 + bend };
-        const q2 = { x: end.x, y: end.y - handle };
-        const q3 = end;
-        const firstHalf = sampleCubic(p0, p1, p2, p3, 14);
-        const secondHalf = sampleCubic(p3, q1, q2, q3, 14);
-        const points = [...firstHalf, ...secondHalf.slice(1)];
-        const segments = points.slice(1).map((point, index) => ({ a: points[index], b: point }));
-
-        let obstacleHits = 0;
-        points.forEach((point, index) => {
-          if (index === 0 || index === points.length - 1) return;
-          if (obstacles.some((item) => !excludedIds.has(item.id) && pointInsideRect(point, item.rect))) obstacleHits += 1;
-        });
-        let crossings = 0;
-        let closeRuns = 0;
-        segments.forEach((segment) => {
-          routedSegments.forEach((existing) => {
-            const distance = segmentDistance(segment, existing);
-            if (distance < 1.5) crossings += 1;
-            else if (distance < 8) closeRuns += (8 - distance) / 8;
-          });
-        });
-        const length = segments.reduce((sum, segment) => sum + Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y), 0);
-        const score = obstacleHits * 100000 + crossings * 12000 + closeRuns * 420 + Math.abs(laneOffset) * 1.8 + length * 0.015;
-        if (!best || score < best.score) best = { laneX, points, score };
-      });
-
-      if (!best) return;
-      const chosen = best as { laneX: number; points: Point[]; score: number };
-      const segments = chosen.points.slice(1).map((point, index) => ({ a: chosen.points[index], b: point }));
-      routedSegments.push(...segments);
-      const middleY = (start.y + end.y) / 2;
-      const d = [
-        `M${N(start.x)} ${N(start.y)}`,
-        `C${N(start.x)} ${N(start.y + handle)} ${N(chosen.laneX)} ${N(middleY - bend)} ${N(chosen.laneX)} ${N(middleY)}`,
-        `C${N(chosen.laneX)} ${N(middleY + bend)} ${N(end.x)} ${N(end.y - handle)} ${N(end.x)} ${N(end.y)}`,
-      ].join(" ");
-      paths.push(
-        <path
-          key={`parent-child-${parentId}-${child.id}`}
-          d={d}
-          fill="none"
-          stroke={EDGE}
-          strokeWidth={lineWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={edgeOpacity([parentId, child.id])}
-        />,
-      );
-    });
+    // Два родителя: отдельная скоба только для этой пары и этого ребёнка.
+    // Точки входа разнесены по нижним краям карточек, вертикальные стойки
+    // соединяются горизонтальной перекладиной, от её центра идёт спуск к ребёнку.
+    const sorted = [...parentPositions].sort((a, b) => a.p.x - b.p.x);
+    const left = sorted[0].p;
+    const right = sorted[1].p;
+    const leftX = left.x + NODE_W / 2;
+    const rightX = right.x + NODE_W / 2;
+    const topY = Math.max(left.y + NODE_H, right.y + NODE_H) + 10;
+    const leftStartY = left.y + NODE_H;
+    const rightStartY = right.y + NODE_H;
+    const midX = (leftX + rightX) / 2;
+    const childLaneY = Math.max(topY + 10, childTop - Math.min(18, Math.max(8, (childTop - topY) * 0.25)));
+    const d = [
+      `M${N(leftX)} ${N(leftStartY)}V${N(topY)}`,
+      `M${N(rightX)} ${N(rightStartY)}V${N(topY)}`,
+      `M${N(leftX)} ${N(topY)}H${N(rightX)}`,
+      `M${N(midX)} ${N(topY)}V${N(childLaneY)}H${N(childX)}V${N(childTop)}`,
+    ].join(" ");
+    paths.push(orthogonal(`parents-${sorted.map((item) => item.id).join("-")}-${child.id}`, d, EDGE, opacity));
   });
 
   const labelSize = Math.max(6, 10.5 * s);
@@ -376,6 +238,7 @@ interface Props {
 export default function TreeCanvas({ state, layout, view, setView, selectedId, search, onNodeClick, onEmptyClick }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number; moved: boolean; node: string | null } | null>(null);
+
   const lineage = useMemo(
     () => (selectedId && state.characters.some((character) => character.id === selectedId) ? lineageOf(state.characters, selectedId) : null),
     [state.characters, selectedId],
@@ -391,13 +254,11 @@ export default function TreeCanvas({ state, layout, view, setView, selectedId, s
   }, [search, state.characters, state.species]);
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const el = ref.current!;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = el.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
       setView((v) => {
         const s2 = clamp(v.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), 0.25, 2.2);
         const k = s2 / v.s;
@@ -412,13 +273,12 @@ export default function TreeCanvas({ state, layout, view, setView, selectedId, s
     if (e.button !== 0) return;
     const node = (e.target as HTMLElement).closest("[data-node]")?.getAttribute("data-node") || null;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, node };
-    ref.current?.setPointerCapture(e.pointerId);
+    ref.current!.setPointerCapture(e.pointerId);
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved && Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
     if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
   };
