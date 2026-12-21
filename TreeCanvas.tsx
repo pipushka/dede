@@ -81,11 +81,19 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
     const opacity = edgeOpacity([a, b]);
     const ax = pa.x + NODE_W / 2;
     const bx = pb.x + NODE_W / 2;
-    // Связь подходит к нижнему краю карточки, а не проходит сквозь её центр.
-    const ay = pa.y + NODE_H;
-    const by = pb.y + NODE_H;
+    // В одном ряду соединяем середины боковых сторон. Между поколениями
+    // соединяем нижний край верхней карточки с верхним краем нижней,
+    // чтобы линия не проходила сквозь карточку младшего партнёра.
+    const sameRow = Math.abs(pa.y - pb.y) < 1;
+    const aIsUpper = pa.y <= pb.y;
+    const ay = sameRow
+      ? pa.y + LABEL_H + PLATE_H / 2
+      : aIsUpper ? pa.y + NODE_H : pa.y;
+    const by = sameRow
+      ? pb.y + LABEL_H + PLATE_H / 2
+      : aIsUpper ? pb.y : pb.y + NODE_H;
 
-    if (Math.abs(pa.y - pb.y) < 1) {
+    if (sameRow) {
       const left = pa.x <= pb.x ? pa : pb;
       const right = pa.x <= pb.x ? pb : pa;
       const leftEdge = left.x + NODE_W;
@@ -109,8 +117,9 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
     } else {
       const midX = (ax + bx) / 2;
       const midY = (ay + by) / 2;
+      const direction = Math.sign(by - ay) || 1;
       const curve = Math.min(28, Math.abs(by - ay) * 0.42);
-      const d = `M${N(ax)} ${N(ay)} C${N(ax)} ${N(ay + Math.sign(by - ay) * curve)} ${N(bx)} ${N(by - Math.sign(by - ay) * curve)} ${N(bx)} ${N(by)}`;
+      const d = `M${N(ax)} ${N(ay)} C${N(ax)} ${N(ay + direction * curve)} ${N(bx)} ${N(by - direction * curve)} ${N(bx)} ${N(by)}`;
       paths.push(
         <path
           key={`pair-route-${a}-${b}`}

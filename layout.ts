@@ -126,46 +126,35 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
   const componentRankByRoot = new Map(componentInfo.map((item, index) => [item.root, index]));
   const componentRank = (id: string) => componentRankByRoot.get(componentDsu.find(id)) ?? 0;
 
-  // Базовый ряд зависит от года рождения: 2950, 2980, 3010 и далее.
-  // Если год не указан, поколение выводится из родителей.
+  // Год рождения — единственный источник ряда, когда он указан.
+  // Партнёрство и разница поколений не имеют права перемещать персонажа.
+  // Если год отсутствует, поколение вычисляется рекурсивно по родителям.
   const generation = new Map<string, number>();
   chars.forEach((character) => {
     const year = character.birthYear;
-    const yearGeneration = typeof year === "number" && Number.isFinite(year)
-      ? Math.floor((year - GENERATION_BASE_YEAR) / GENERATION_SPAN)
-      : 0;
-    generation.set(character.id, yearGeneration);
+    if (typeof year === "number" && Number.isFinite(year)) {
+      generation.set(character.id, Math.floor((year - GENERATION_BASE_YEAR) / GENERATION_SPAN));
+    }
   });
 
-  // Партнёры остаются в одном поколенческом ряду, а ребёнок всегда ниже
-  // самого позднего из своих родителей. Несколько проходов поддерживают цепочки.
-  for (let pass = 0; pass < chars.length * 2 + 4; pass++) {
-    let changed = false;
+  const resolving = new Set<string>();
+  const inferGeneration = (id: string): number => {
+    const known = generation.get(id);
+    if (known !== undefined) return known;
+    // Защита от ошибочных циклических родительских связей в старых сохранениях.
+    if (resolving.has(id)) return 0;
 
-    chars.forEach((character) => {
-      const parents = validParents(character);
-      if (!parents.length) return;
-      const required = Math.max(...parents.map((id) => generation.get(id)!)) + 1;
-      if (required > generation.get(character.id)!) {
-        generation.set(character.id, required);
-        changed = true;
-      }
-    });
-
-    partnerPairs.forEach(([a, b]) => {
-      const sharedGeneration = Math.max(generation.get(a)!, generation.get(b)!);
-      if (generation.get(a) !== sharedGeneration) {
-        generation.set(a, sharedGeneration);
-        changed = true;
-      }
-      if (generation.get(b) !== sharedGeneration) {
-        generation.set(b, sharedGeneration);
-        changed = true;
-      }
-    });
-
-    if (!changed) break;
-  }
+    resolving.add(id);
+    const character = byId.get(id);
+    const parents = character ? validParents(character) : [];
+    const inferred = parents.length
+      ? Math.max(...parents.map(inferGeneration)) + 1
+      : 0;
+    resolving.delete(id);
+    generation.set(id, inferred);
+    return inferred;
+  };
+  chars.forEach((character) => inferGeneration(character.id));
 
   // Формируем блоки размещения. Один персонаж может входить только в один блок,
   // чтобы при нескольких партнёрах не дублировать карточки на поле.
@@ -181,7 +170,9 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     const maxBottom = Math.max(...validMembers.map((id) => actualOffsets[id].y + NODE_H));
     blocks.push({
       members: validMembers,
-      generation: Math.max(...validMembers.map((id) => generation.get(id)!)),
+      // Все участники одного layout-блока обязаны принадлежать одному ряду.
+      // Межпоколенные партнёры размещаются независимо и соединяются линией.
+      generation: generation.get(validMembers[0])!,
       left: 0,
       width: Math.max(width, maxRight),
       height: Math.max(height, maxBottom),
@@ -191,7 +182,9 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     });
   };
 
-  // Сначала обрабатываем персонажей с несколькими партнёрами — они задают форму группы.
+  // Группируем в сетку только партнёров, у которых совпадает поколенческий ряд
+  // с основным персонажем. Партнёры другого года остаются в собственных рядах:
+  // связь между ними будет нарисована отдельной межпоколенной линией.
   const partnerGroups: { hub: string; partners: string[] }[] = [];
   const hubs = chars
     .map((character) => ({ id: character.id, partners: (partnerAdjacency.get(character.id) || []).filter((id) => id !== character.id) }))
@@ -200,52 +193,62 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
 
   hubs.forEach(({ id: hub, partners }) => {
     if (assigned.has(hub)) return;
-    const available = partners.filter((id) => !assigned.has(id));
-    if (available.length < 2) return;
-    available.sort((a, b) => order.get(a)! - order.get(b)!);
+
+    const hubGeneration = generation.get(hub)!;
+    const available = partners
+      .filter((id) => !assigned.has(id) && generation.get(id) === hubGeneration)
+      .sort((a, b) => order.get(a)! - order.get(b)!);
+
+    // Ни один партнёр из другого поколения не попадёт в блок основного персонажа.
+    if (available.length === 0) return;
 
     const offsets: Record<string, { x: number; y: number }> = {};
-    partnerGroups.push({ hub, partners: [...available] });
-
     const columnStep = NODE_W + PARTNER_GAP;
+
     if (available.length === 1) {
-      // Одна связь: основной персонаж и единственный партнёр в одной строке.
+      // Одна партнёрская связь: два персонажа стоят рядом в своём временном ряду.
       offsets[hub] = { x: 0, y: 0 };
       offsets[available[0]] = { x: columnStep, y: 0 };
       makeBlock([hub, available[0]], offsets, NODE_W * 2 + PARTNER_GAP, NODE_H);
-    } else if (available.length === 2) {
-      // Две связи: партнёр слева, основной персонаж в центре, партнёр справа.
-      offsets[available[0]] = { x: 0, y: 0 };
-      offsets[hub] = { x: columnStep, y: 0 };
-      offsets[available[1]] = { x: columnStep * 2, y: 0 };
-      makeBlock([available[0], hub, available[1]], offsets, NODE_W * 3 + PARTNER_GAP * 2, NODE_H);
-    } else {
-      // Три и более связей: сетка из трёх колонок.
-      // Первая строка: партнёр 1 | основной | партнёр 2.
-      // Следующие строки: партнёр 3 | пусто | партнёр 4, затем 5 | пусто | 6 и т.д.
-      // Пустая центральная колонка сохраняет вертикальную ось основного персонажа.
-      const stackStep = NODE_H + PARTNER_STACK_GAP;
-      const additionalPartners = available.length - 2;
-      const additionalRows = Math.ceil(additionalPartners / 2);
-
-      offsets[available[0]] = { x: 0, y: 0 };
-      offsets[hub] = { x: columnStep, y: 0 };
-      offsets[available[1]] = { x: columnStep * 2, y: 0 };
-
-      available.slice(2).forEach((partnerId, index) => {
-        const row = Math.floor(index / 2) + 1;
-        const column = index % 2 === 0 ? 0 : 2;
-        offsets[partnerId] = { x: columnStep * column, y: row * stackStep };
-      });
-
-      const height = NODE_H + additionalRows * stackStep;
-      makeBlock([available[0], hub, available[1], ...available.slice(2)], offsets, NODE_W * 3 + PARTNER_GAP * 2, height);
+      return;
     }
+
+    // Две связи: партнёр 1 | основной персонаж | партнёр 2.
+    if (available.length === 2) {
+      offsets[available[0]] = { x: 0, y: 0 };
+      offsets[hub] = { x: columnStep, y: 0 };
+      offsets[available[1]] = { x: columnStep * 2, y: 0 };
+      partnerGroups.push({ hub, partners: [...available] });
+      makeBlock([available[0], hub, available[1]], offsets, NODE_W * 3 + PARTNER_GAP * 2, NODE_H);
+      return;
+    }
+
+    // Три и более партнёров одного поколения: дополнительные пары идут ниже.
+    const stackStep = NODE_H + PARTNER_STACK_GAP;
+    const additionalPartners = available.length - 2;
+    const additionalRows = Math.ceil(additionalPartners / 2);
+
+    offsets[available[0]] = { x: 0, y: 0 };
+    offsets[hub] = { x: columnStep, y: 0 };
+    offsets[available[1]] = { x: columnStep * 2, y: 0 };
+
+    available.slice(2).forEach((partnerId, index) => {
+      const row = Math.floor(index / 2) + 1;
+      const column = index % 2 === 0 ? 0 : 2;
+      offsets[partnerId] = { x: columnStep * column, y: row * stackStep };
+    });
+
+    partnerGroups.push({ hub, partners: [...available] });
+    const height = NODE_H + additionalRows * stackStep;
+    makeBlock([available[0], hub, available[1], ...available.slice(2)], offsets, NODE_W * 3 + PARTNER_GAP * 2, height);
   });
 
-  // Оставшиеся отдельные пары (в том числе родители ребёнка, не отмеченные партнёрами).
+  // Оставшиеся партнёрские пары объединяются в карточный блок только при
+  // совпадении года/поколенческого ряда. Межпоколенные пары остаются раздельными.
   partnerPairs.forEach(([a, b]) => {
     if (assigned.has(a) || assigned.has(b)) return;
+    if (generation.get(a) !== generation.get(b)) return;
+
     makeBlock(
       [a, b],
       { [a]: { x: 0, y: 0 }, [b]: { x: NODE_W + PARTNER_GAP, y: 0 } },
@@ -355,17 +358,23 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     });
   };
 
+  const crossGenerationPartners = (block: Block) => {
+    const ownMembers = new Set(block.members);
+    return Array.from(new Set(block.members.flatMap((id) => partnerAdjacency.get(id) || [])))
+      .filter((id) => !ownMembers.has(id) && generation.get(id) !== block.generation);
+  };
+  const averageCenterX = (ids: string[]) => ids.reduce((sum, id) => sum + personCenterX(id), 0) / ids.length;
   const desiredFromParents = (block: Block) => {
     const parentIds = Array.from(new Set(block.members.flatMap((id) => validParents(byId.get(id)!))));
-    return parentIds.length
-      ? parentIds.reduce((sum, id) => sum + personCenterX(id), 0) / parentIds.length
-      : block.left + block.width / 2;
+    if (parentIds.length) return averageCenterX(parentIds);
+    const partnerIds = crossGenerationPartners(block);
+    return partnerIds.length ? averageCenterX(partnerIds) : block.left + block.width / 2;
   };
   const desiredFromChildren = (block: Block) => {
     const childIds = Array.from(new Set(block.members.flatMap((id) => childrenByParent.get(id) || [])));
-    return childIds.length
-      ? childIds.reduce((sum, id) => sum + personCenterX(id), 0) / childIds.length
-      : block.left + block.width / 2;
+    if (childIds.length) return averageCenterX(childIds);
+    const partnerIds = crossGenerationPartners(block);
+    return partnerIds.length ? averageCenterX(partnerIds) : block.left + block.width / 2;
   };
 
   // Несколько проходов уменьшают пересечения: сначала вниз к родителям, затем вверх к детям.
