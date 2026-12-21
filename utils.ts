@@ -122,30 +122,40 @@ export function descendantsOf(chars: Character[], id: string) {
   }
   return seen;
 }
-/** Все родственники в связанной семейной сети: предки, потомки, боковые ветви и партнёры. */
+/** Все родственники в связанной семейной сети: предки, потомки, боковые ветви и партнёры.
+ * Связи нормализуются в обе стороны: старые сохранения могли хранить партнёра
+ * только у одного из двух персонажей, а родительство — только в карточке ребёнка.
+ */
 export function lineageOf(chars: Character[], id: string) {
   const byId = new Map(chars.map((character) => [character.id, character]));
-  const relatives = new Set<string>(byId.has(id) ? [id] : []);
-  const queue = [...relatives];
+  if (!byId.has(id)) return new Set<string>();
 
-  while (queue.length) {
-    const currentId = queue.pop()!;
-    const current = byId.get(currentId);
-    if (!current) continue;
+  const adjacency = new Map<string, Set<string>>();
+  const connect = (a: string, b: string) => {
+    if (a === b || !byId.has(a) || !byId.has(b)) return;
+    if (!adjacency.has(a)) adjacency.set(a, new Set());
+    if (!adjacency.has(b)) adjacency.set(b, new Set());
+    adjacency.get(a)!.add(b);
+    adjacency.get(b)!.add(a);
+  };
 
-    const children = chars
-      .filter((character) => character.parents.includes(currentId))
-      .map((character) => character.id);
-    const connected = [...current.parents, ...current.partners, ...children];
+  chars.forEach((character) => {
+    (character.parents || []).forEach((parentId) => connect(character.id, parentId));
+    (character.partners || []).forEach((partnerId) => connect(character.id, partnerId));
+  });
 
-    connected.forEach((relativeId) => {
-      if (byId.has(relativeId) && !relatives.has(relativeId)) {
+  const relatives = new Set<string>([id]);
+  const queue = [id];
+  let cursor = 0;
+  while (cursor < queue.length) {
+    const currentId = queue[cursor++];
+    (adjacency.get(currentId) || []).forEach((relativeId) => {
+      if (!relatives.has(relativeId)) {
         relatives.add(relativeId);
         queue.push(relativeId);
       }
     });
   }
-
   return relatives;
 }
 

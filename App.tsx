@@ -115,9 +115,15 @@ export default function App() {
   };
   const onEmptyClick = () => {
     if (dialog) return;
-    if (popupId) setPopupId(null);
-    else if (selectedId) setSelectedId(null);
-    else setDialog({ t: "create" });
+    // Один щелчок по пустому полю закрывает карточку и снимает подсветку.
+    // Раньше popup закрывался отдельно, из-за чего выбранная родословная
+    // оставалась затемнённой до второго щелчка.
+    if (popupId || selectedId) {
+      setPopupId(null);
+      setSelectedId(null);
+      return;
+    }
+    setDialog({ t: "create" });
   };
 
   const jump = (id: string) => {

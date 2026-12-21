@@ -22,6 +22,7 @@ export interface Layout {
   width: number;
   height: number;
   partnerPairs: [string, string][];
+  partnerGroups: { hub: string; partners: string[] }[];
 }
 
 interface Block {
@@ -65,7 +66,7 @@ class DSU {
  * от количества партнёров у её наиболее связанного персонажа.
  */
 export function computeLayout(chars: Character[], species: Species[]): Layout {
-  if (!chars.length) return { pos: {}, width: 360, height: 240, partnerPairs: [] };
+  if (!chars.length) return { pos: {}, width: 360, height: 240, partnerPairs: [], partnerGroups: [] };
 
   const byId = new Map(chars.map((character) => [character.id, character]));
   const order = new Map(chars.map((character, index) => [character.id, index]));
@@ -191,6 +192,7 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
   };
 
   // Сначала обрабатываем персонажей с несколькими партнёрами — они задают форму группы.
+  const partnerGroups: { hub: string; partners: string[] }[] = [];
   const hubs = chars
     .map((character) => ({ id: character.id, partners: (partnerAdjacency.get(character.id) || []).filter((id) => id !== character.id) }))
     .filter((item) => item.partners.length >= 2)
@@ -203,7 +205,7 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     available.sort((a, b) => order.get(a)! - order.get(b)!);
 
     const offsets: Record<string, { x: number; y: number }> = {};
-    const width = available.length > 2 ? NODE_W * 2 + PARTNER_GAP : NODE_W * 3 + PARTNER_GAP * 2;
+    partnerGroups.push({ hub, partners: [...available] });
 
     const columnStep = NODE_W + PARTNER_GAP;
     if (available.length === 1) {
@@ -408,5 +410,6 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     width: Math.max(360, maxRight + PAD),
     height: Math.max(240, totalHeight),
     partnerPairs,
+    partnerGroups,
   };
 }
