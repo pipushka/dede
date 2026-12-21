@@ -19,12 +19,16 @@ interface ContentProps {
   matches: Set<string> | null;
 }
 
-const EDGE = "#ff6f69";
+// Спокойные, неагрессивные оттенки: партнёрство — тёплый серо-бежевый,
+// происхождение — приглушённый шалфейный. Красный не используется.
+const EDGE = "#9BAAA2";
+const PARTNER_EDGE = "#B4B1A7";
+const PLUS_COLOR = "#E2DED4";
 
 const TreeContent = memo(function TreeContent({ chars, state, layout, s, selectedId, lineage, matches }: ContentProps) {
   const R = Math.round;
   const dimmed = (id: string) => (selectedId !== null && lineage !== null && !lineage.has(id)) || (matches !== null && !matches.has(id));
-  const edgeOpacity = (ids: string[]) => ids.some((id) => !dimmed(id)) ? 0.88 : 0.12;
+  const edgeOpacity = (ids: string[]) => ids.some((id) => !dimmed(id)) ? 0.8 : 0.1;
   const paths: React.ReactNode[] = [];
   const plus = (x: number, y: number, key: string, opacity: number) => (
     <text
@@ -33,19 +37,19 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       y={R(y * s)}
       textAnchor="middle"
       dominantBaseline="central"
-      fill="#ffc0bb"
-      fontSize={Math.max(14, 18 * s)}
+      fill={PLUS_COLOR}
+      fontSize={Math.max(12, 14 * s)}
       fontWeight="800"
       stroke="#323232"
-      strokeWidth={Math.max(1.5, 2 * s)}
+      strokeWidth={Math.max(1.2, 1.5 * s)}
       paintOrder="stroke"
       opacity={opacity}
     >+</text>
   );
 
   // Партнёрские группы с общим центральным персонажем.
-  // В сетке каждая связь получает свой плюс строго во внутреннем промежутке
-  // между колонками. Длинные диагональные/ломаные линии между рядами не рисуем.
+  // Плюс ставится точно в промежуток между карточками. В многострочной
+  // сетке он остаётся на строке соответствующего партнёра, без длинных трасс.
   const groupedPairKeys = new Set<string>();
   layout.partnerGroups.forEach(({ hub, partners }) => {
     const hp = layout.pos[hub];
@@ -62,9 +66,8 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
     });
   });
 
-  // Обычные партнёрские пары и пары родителей, которые не входят в сетку.
-  // На одном уровне это аккуратный плюс между карточками; на разных уровнях —
-  // спокойный ортогональный маршрут с плюсом в точке соединения.
+  // Обычные партнёрские пары, которые не входят в общую сетку.
+  // Соединение тонкое и нейтральное, плюс обозначает место пары.
   layout.partnerPairs.forEach(([a, b]) => {
     if (groupedPairKeys.has([a, b].sort().join("|"))) return;
     const pa = layout.pos[a], pb = layout.pos[b];
@@ -83,24 +86,26 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       const midX = (leftEdge + rightEdge) / 2;
       const midY = left.y + LABEL_H + PLATE_H / 2;
       if (rightEdge - leftEdge > 14) {
-        paths.push(<path key={`pair-line-${a}-${b}`} d={`M${R(leftEdge * s)} ${R(midY * s)}H${R(rightEdge * s)}`} fill="none" stroke={EDGE} strokeWidth={2} opacity={opacity} />);
+        paths.push(<path key={`pair-line-${a}-${b}`} d={`M${R(leftEdge * s)} ${R(midY * s)}H${R(rightEdge * s)}`} fill="none" stroke={PARTNER_EDGE} strokeWidth={Math.max(1.2, 1.6 * s)} strokeLinecap="round" opacity={opacity} />);
       }
       paths.push(plus(midX, midY, `pair-plus-${a}-${b}`, opacity));
     } else {
       const midX = (ax + bx) / 2;
       const midY = (ay + by) / 2;
       const d = `M${R(ax * s)} ${R(ay * s)}H${R(midX * s)}V${R(by * s)}H${R(bx * s)}`;
-      paths.push(<path key={`pair-route-${a}-${b}`} d={d} fill="none" stroke={EDGE} strokeWidth={2} strokeLinejoin="round" opacity={opacity} />);
+      paths.push(<path key={`pair-route-${a}-${b}`} d={d} fill="none" stroke={PARTNER_EDGE} strokeWidth={Math.max(1.2, 1.6 * s)} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />);
       paths.push(plus(midX, by, `pair-plus-${a}-${b}`, opacity));
     }
   });
 
-  // Связи родителей с детьми строятся не отдельно для каждой пары «родитель—ребёнок»,
-  // а общим семейным ответвлением: родительская перекладина → центральный ствол → дети.
-  // Это предотвращает многократное наложение линий и делает происхождение понятным.
+  // Связи происхождения строятся отдельно для каждой родительской пары.
+  // У персонажа может быть максимум два родителя: ограничиваем связи здесь так же,
+  // как в расчёте древа. Это не даёт старым/ошибочным данным соединить всех
+  // партнёров в одну огромную перекладину.
+  // Для детей одной пары рисуется общий ствол и одна аккуратная ветка поколения.
   const childGroups = new Map<string, { parents: string[]; children: Character[] }>();
   chars.forEach((child) => {
-    const parents: string[] = Array.from(new Set<string>((child.parents || []).filter((id) => Boolean(layout.pos[id])))).sort();
+    const parents: string[] = Array.from(new Set<string>((child.parents || []).filter((id) => Boolean(layout.pos[id])))).slice(0, 2).sort();
     if (!parents.length) return;
     const childPos = layout.pos[child.id];
     if (!childPos) return;
@@ -129,8 +134,10 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
     }));
 
     const childTop = Math.min(...childPoints.map((point) => point.top));
-    const busY = childTop - 12;
-    const joinY = Math.min(busY - 8, Math.max(...parentPoints.map((point) => point.bottom)) + 12);
+    const busY = childTop - 14;
+    // Точка сбора всегда ниже самой нижней карточки родителей, но с запасом
+    // до детской ветки. Так линии не проходят через сами карточки.
+    const joinY = Math.min(busY - 10, Math.max(...parentPoints.map((point) => point.bottom)) + 10);
     const firstX = Math.min(...parentPoints.map((point) => point.x));
     const lastX = Math.max(...parentPoints.map((point) => point.x));
     const centerX = parents.length > 1 ? (firstX + lastX) / 2 : parentPoints[0].x;
@@ -160,7 +167,7 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
         d={segments.join("")}
         fill="none"
         stroke={EDGE}
-        strokeWidth={2}
+        strokeWidth={Math.max(1.25, 1.7 * s)}
         strokeLinejoin="round"
         strokeLinecap="round"
         opacity={opacity}
@@ -230,7 +237,7 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
-                boxShadow: sel ? `0 0 0 ${Math.max(2, R(2 * s))}px #fff, 0 0 ${R(18 * s)}px ${R(4 * s)}px rgba(255,90,85,.85)` : "none",
+                boxShadow: sel ? `0 0 0 ${Math.max(2, R(2 * s))}px #fff, 0 0 ${R(18 * s)}px ${R(4 * s)}px rgba(190,205,196,.55)` : "none",
               }}
               title={fullName({ ...c, surname: "" })}
             >
