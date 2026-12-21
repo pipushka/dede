@@ -19,29 +19,33 @@ interface ContentProps {
   matches: Set<string> | null;
 }
 
-// Спокойные, неагрессивные оттенки: партнёрство — тёплый серо-бежевый,
-// происхождение — приглушённый шалфейный. Красный не используется.
-const EDGE = "#9BAAA2";
-const PARTNER_EDGE = "#B4B1A7";
-const PLUS_COLOR = "#E2DED4";
+// Нейтральная палитра связей: происхождение — приглушённый серо-зелёный,
+// партнёрство — мягкий тёплый серо-бежевый. Яркие красные оттенки не используются.
+const EDGE = "#9AA79F";
+const PARTNER_EDGE = "#B8B5AA";
+const PLUS_COLOR = "#D8D5CC";
 
 const TreeContent = memo(function TreeContent({ chars, state, layout, s, selectedId, lineage, matches }: ContentProps) {
   const R = Math.round;
+  // SVG-координаты сохраняем дробными: округление каждой точки отдельно
+  // на небольшом масштабе создавало визуальные щели между сегментами.
+  const N = (value: number) => Number((value * s).toFixed(2));
+  const lineWidth = Math.max(0.8, 1.35 * s);
   const dimmed = (id: string) => (selectedId !== null && lineage !== null && !lineage.has(id)) || (matches !== null && !matches.has(id));
   const edgeOpacity = (ids: string[]) => ids.some((id) => !dimmed(id)) ? 0.8 : 0.1;
   const paths: React.ReactNode[] = [];
   const plus = (x: number, y: number, key: string, opacity: number) => (
     <text
       key={key}
-      x={R(x * s)}
-      y={R(y * s)}
+      x={N(x)}
+      y={N(y)}
       textAnchor="middle"
       dominantBaseline="central"
       fill={PLUS_COLOR}
-      fontSize={Math.max(12, 14 * s)}
-      fontWeight="800"
+      fontSize={Math.max(8, 12 * s)}
+      fontWeight="700"
       stroke="#323232"
-      strokeWidth={Math.max(1.2, 1.5 * s)}
+      strokeWidth={Math.max(0.7, 1.1 * s)}
       paintOrder="stroke"
       opacity={opacity}
     >+</text>
@@ -67,16 +71,19 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
   });
 
   // Обычные партнёрские пары, которые не входят в общую сетку.
-  // Соединение тонкое и нейтральное, плюс обозначает место пары.
+  // На одном уровне оставляем короткую горизонтальную связь. Если партнёры
+  // находятся на разных высотах, соединяем их плавной кривой Безье вместо H/V-ломаной.
   layout.partnerPairs.forEach(([a, b]) => {
     if (groupedPairKeys.has([a, b].sort().join("|"))) return;
     const pa = layout.pos[a], pb = layout.pos[b];
     if (!pa || !pb) return;
+
     const opacity = edgeOpacity([a, b]);
     const ax = pa.x + NODE_W / 2;
     const bx = pb.x + NODE_W / 2;
-    const ay = pa.y + LABEL_H + PLATE_H / 2;
-    const by = pb.y + LABEL_H + PLATE_H / 2;
+    // Связь подходит к нижнему краю карточки, а не проходит сквозь её центр.
+    const ay = pa.y + NODE_H;
+    const by = pb.y + NODE_H;
 
     if (Math.abs(pa.y - pb.y) < 1) {
       const left = pa.x <= pb.x ? pa : pb;
@@ -86,31 +93,52 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       const midX = (leftEdge + rightEdge) / 2;
       const midY = left.y + LABEL_H + PLATE_H / 2;
       if (rightEdge - leftEdge > 14) {
-        paths.push(<path key={`pair-line-${a}-${b}`} d={`M${R(leftEdge * s)} ${R(midY * s)}H${R(rightEdge * s)}`} fill="none" stroke={PARTNER_EDGE} strokeWidth={Math.max(1.2, 1.6 * s)} strokeLinecap="round" opacity={opacity} />);
+        paths.push(
+          <path
+            key={`pair-line-${a}-${b}`}
+            d={`M${N(leftEdge)} ${N(midY)}H${N(rightEdge)}`}
+            fill="none"
+            stroke={PARTNER_EDGE}
+            strokeWidth={lineWidth}
+            strokeLinecap="round"
+            opacity={opacity}
+          />,
+        );
       }
       paths.push(plus(midX, midY, `pair-plus-${a}-${b}`, opacity));
     } else {
       const midX = (ax + bx) / 2;
       const midY = (ay + by) / 2;
-      const d = `M${R(ax * s)} ${R(ay * s)}H${R(midX * s)}V${R(by * s)}H${R(bx * s)}`;
-      paths.push(<path key={`pair-route-${a}-${b}`} d={d} fill="none" stroke={PARTNER_EDGE} strokeWidth={Math.max(1.2, 1.6 * s)} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />);
-      paths.push(plus(midX, by, `pair-plus-${a}-${b}`, opacity));
+      const curve = Math.min(28, Math.abs(by - ay) * 0.42);
+      const d = `M${N(ax)} ${N(ay)} C${N(ax)} ${N(ay + Math.sign(by - ay) * curve)} ${N(bx)} ${N(by - Math.sign(by - ay) * curve)} ${N(bx)} ${N(by)}`;
+      paths.push(
+        <path
+          key={`pair-route-${a}-${b}`}
+          d={d}
+          fill="none"
+          stroke={PARTNER_EDGE}
+          strokeWidth={lineWidth}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={opacity}
+        />,
+      );
+      paths.push(plus(midX, midY, `pair-plus-${a}-${b}`, opacity));
     }
   });
 
-  // Связи происхождения строятся отдельно для каждой родительской пары.
-  // У персонажа может быть максимум два родителя: ограничиваем связи здесь так же,
-  // как в расчёте древа. Это не даёт старым/ошибочным данным соединить всех
-  // партнёров в одну огромную перекладину.
-  // Для детей одной пары рисуется общий ствол и одна аккуратная ветка поколения.
+  // Связи происхождения строятся отдельно для каждой конкретной родительской пары.
+  // Пара родителей соединяется общей дугой, от неё идёт ствол к общей
+  // горизонтальной ветви детей. Ветка всегда включает точку ствола в свой
+  // диапазон X — поэтому соединение не обрывается, когда дети стоят с одной стороны.
   const childGroups = new Map<string, { parents: string[]; children: Character[] }>();
   chars.forEach((child) => {
-    const parents: string[] = Array.from(new Set<string>((child.parents || []).filter((id) => Boolean(layout.pos[id])))).slice(0, 2).sort();
+    const parents = Array.from(new Set((child.parents || []).filter((id) => Boolean(layout.pos[id])))).slice(0, 2).sort();
     if (!parents.length) return;
     const childPos = layout.pos[child.id];
     if (!childPos) return;
     const key = `${parents.join("|")}@${childPos.y}`;
-    const group: { parents: string[]; children: Character[] } = childGroups.get(key) || { parents, children: [] };
+    const group = childGroups.get(key) || { parents, children: [] };
     group.children.push(child);
     childGroups.set(key, group);
   });
@@ -120,6 +148,7 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       .map((id) => ({ id, p: layout.pos[id] }))
       .filter((item): item is { id: string; p: { x: number; y: number } } => Boolean(item.p));
     if (!parentPositions.length) return;
+
     children.sort((a, b) => layout.pos[a.id].x - layout.pos[b.id].x);
 
     const parentPoints = parentPositions.map(({ id, p }) => ({
@@ -133,46 +162,91 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
       top: layout.pos[child.id].y,
     }));
 
+    const parentBottom = Math.max(...parentPoints.map((point) => point.bottom));
     const childTop = Math.min(...childPoints.map((point) => point.top));
-    const busY = childTop - 14;
-    // Точка сбора всегда ниже самой нижней карточки родителей, но с запасом
-    // до детской ветки. Так линии не проходят через сами карточки.
-    const joinY = Math.min(busY - 10, Math.max(...parentPoints.map((point) => point.bottom)) + 10);
-    const firstX = Math.min(...parentPoints.map((point) => point.x));
-    const lastX = Math.max(...parentPoints.map((point) => point.x));
-    const centerX = parents.length > 1 ? (firstX + lastX) / 2 : parentPoints[0].x;
+    // Не задаём искусственный минимальный промежуток: иначе при плотной
+    // раскладке busY мог оказаться ниже верхней границы карточек детей.
+    const availableGap = Math.max(1, childTop - parentBottom);
+    const joinY = parentBottom + availableGap * 0.32;
+    const busY = parentBottom + availableGap * 0.68;
+    const centerX = parentPoints.reduce((sum, point) => sum + point.x, 0) / parentPoints.length;
     const opacity = edgeOpacity([...parents, ...children.map((child) => child.id)]);
 
-    const segments: string[] = [];
-    parentPoints.forEach((point) => {
-      segments.push(`M${R(point.x * s)} ${R(point.bottom * s)}V${R(joinY * s)}`);
-    });
-    if (parentPoints.length > 1) {
-      segments.push(`M${R(firstX * s)} ${R(joinY * s)}H${R(lastX * s)}`);
+    // Связь между двумя родителями на одной высоте — плавная U-образная дуга.
+    // Если они стоят на разных строках, каждый приходит к общему узлу своей кривой.
+    if (parentPoints.length === 2) {
+      const [first, second] = [...parentPoints].sort((a, b) => a.x - b.x);
+      if (Math.abs(first.bottom - second.bottom) < 1) {
+        const horizontalGap = Math.max(1, second.x - first.x);
+        const drop = Math.max(6, joinY - first.bottom);
+        const radius = Math.min(drop * 0.72, horizontalGap * 0.18, 22);
+        const parentCurve = [
+          `M${N(first.x)} ${N(first.bottom)}`,
+          `C${N(first.x)} ${N(first.bottom + radius)} ${N(first.x)} ${N(joinY)} ${N(first.x + radius)} ${N(joinY)}`,
+          `L${N(second.x - radius)} ${N(joinY)}`,
+          `C${N(second.x)} ${N(joinY)} ${N(second.x)} ${N(second.bottom + radius)} ${N(second.x)} ${N(second.bottom)}`,
+        ].join(" ");
+        paths.push(
+          <path key={`family-parents-${groupKey}`} d={parentCurve} fill="none" stroke={EDGE} strokeWidth={lineWidth} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />,
+        );
+      } else {
+        parentPoints.forEach((point, index) => {
+          const dy = Math.max(8, joinY - point.bottom);
+          const bend = Math.min(26, dy * 0.46);
+          const d = `M${N(point.x)} ${N(point.bottom)} C${N(point.x)} ${N(point.bottom + bend)} ${N(centerX)} ${N(joinY - bend)} ${N(centerX)} ${N(joinY)}`;
+          paths.push(
+            <path key={`family-parent-${groupKey}-${index}`} d={d} fill="none" stroke={EDGE} strokeWidth={lineWidth} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />,
+          );
+        });
+      }
+    } else {
+      const point = parentPoints[0];
+      const dy = Math.max(8, joinY - point.bottom);
+      const bend = Math.min(22, dy * 0.46);
+      const d = `M${N(point.x)} ${N(point.bottom)} C${N(point.x)} ${N(point.bottom + bend)} ${N(centerX)} ${N(joinY - bend)} ${N(centerX)} ${N(joinY)}`;
+      paths.push(
+        <path key={`family-parent-${groupKey}`} d={d} fill="none" stroke={EDGE} strokeWidth={lineWidth} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />,
+      );
     }
-    segments.push(`M${R(centerX * s)} ${R(joinY * s)}V${R(busY * s)}`);
 
-    if (childPoints.length > 1) {
-      const minChildX = Math.min(...childPoints.map((point) => point.x));
-      const maxChildX = Math.max(...childPoints.map((point) => point.x));
-      segments.push(`M${R(minChildX * s)} ${R(busY * s)}H${R(maxChildX * s)}`);
-    }
-    childPoints.forEach((point) => {
-      segments.push(`M${R(point.x * s)} ${R(busY * s)}V${R(point.top * s)}`);
-    });
-
+    // Короткий общий ствол. Его конечная точка является точным началом
+    // всех ответвлений к детям — нет отдельных, не совпадающих координат.
+    const trunkGap = Math.max(8, busY - joinY);
+    const trunkBend = Math.min(18, trunkGap * 0.42);
+    const trunk = `M${N(centerX)} ${N(joinY)} C${N(centerX)} ${N(joinY + trunkBend)} ${N(centerX)} ${N(busY - trunkBend)} ${N(centerX)} ${N(busY)}`;
     paths.push(
-      <path
-        key={`family-branch-${groupKey}`}
-        d={segments.join("")}
-        fill="none"
-        stroke={EDGE}
-        strokeWidth={Math.max(1.25, 1.7 * s)}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        opacity={opacity}
-      />,
+      <path key={`family-trunk-${groupKey}`} d={trunk} fill="none" stroke={EDGE} strokeWidth={lineWidth} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />,
     );
+
+    // Общая ветвь детей обязательно охватывает и центральный ствол, и всех детей.
+    // Раньше она строилась только между крайними детьми, из-за чего при смещённой
+    // группе siblings вертикальный ствол физически не касался горизонтальной линии.
+    const branchMinX = Math.min(centerX, ...childPoints.map((point) => point.x));
+    const branchMaxX = Math.max(centerX, ...childPoints.map((point) => point.x));
+    if (branchMaxX - branchMinX > 0.5) {
+      paths.push(
+        <path
+          key={`family-bus-${groupKey}`}
+          d={`M${N(branchMinX)} ${N(busY)}H${N(branchMaxX)}`}
+          fill="none"
+          stroke={EDGE}
+          strokeWidth={lineWidth}
+          strokeLinecap="round"
+          opacity={opacity}
+        />,
+      );
+    }
+
+    // Ответвления к детям идут строго вниз от общей линии. Каждая кривая
+    // начинается точно на горизонтальной ветви и заканчивается у верхнего края карточки.
+    childPoints.forEach((point) => {
+      const dy = Math.max(1, point.top - busY);
+      const bend = Math.min(24, dy * 0.42);
+      const d = `M${N(point.x)} ${N(busY)} C${N(point.x)} ${N(busY + bend)} ${N(point.x)} ${N(point.top - bend)} ${N(point.x)} ${N(point.top)}`;
+      paths.push(
+        <path key={`family-child-${groupKey}-${point.id}`} d={d} fill="none" stroke={EDGE} strokeWidth={lineWidth} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />,
+      );
+    });
   });
 
   const labelSize = Math.max(6, 10.5 * s);
