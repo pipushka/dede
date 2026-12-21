@@ -86,6 +86,18 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
           opacity={faded ? 0.12 : 0.7}
         />,
       );
+    } else {
+      const x1 = R((l.x + NODE_W) * s);
+      const x2 = R(r.x * s);
+      const y1 = R((l.y + NODE_H / 2) * s);
+      const y2 = R((r.y + NODE_H / 2) * s);
+      const midX = R((x1 + x2) / 2);
+      paths.push(
+        <path key={`pl-${a}-${b}`} d={`M${x1} ${y1}H${midX}V${y2}H${x2}`} fill="none" stroke={EDGE} strokeWidth={2} opacity={faded ? 0.12 : 0.8} />,
+      );
+      paths.push(
+        <path key={`plus-${a}-${b}`} d={`M${midX - 4 * s} ${y2}H${midX + 4 * s}M${midX} ${y2 - 4 * s}V${y2 + 4 * s}`} stroke={EDGE} strokeWidth={2} opacity={faded ? 0.12 : 1} />,
+      );
     }
   });
 
@@ -136,7 +148,6 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
               }}
             >
               {speciesLabel(c, state.species)} <span style={{ color: "#ffb3af" }}>{c.blood}</span>
-              {c.condition === "Ослаблен" && <span style={{ color: "#e6c27a" }}> ▾</span>}
             </div>
             <div
               style={{

@@ -171,12 +171,6 @@ export function StatsFields({ d, set, state }: { d: CharDraft; set: Set; state: 
           ))}
         </select>
       </Field>
-      <Field label="Состояние">
-        <select className="inp" value={d.condition} onChange={(e) => set({ condition: e.target.value as CharDraft["condition"] })}>
-          <option>Здоров</option>
-          <option>Ослаблен</option>
-        </select>
-      </Field>
 
       <Section>Цвет крови</Section>
       <Field label="Основной цвет">

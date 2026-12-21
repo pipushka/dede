@@ -175,9 +175,8 @@ export function CreateDialog({
                 <span className="text-[#8d8a89]">Особых фактов не выпало</span>
               )}
             </div>
-            {(rolled.geneticNote || rolled.condition === "Ослаблен") && (
+            {rolled.geneticNote && (
               <div className="mt-2 border-l-2 border-[#e6c27a] pl-2 text-[12px] text-[#e6c27a]">
-                {rolled.condition === "Ослаблен" && "ОСЛАБЛЕН. "}
                 {rolled.geneticNote}
               </div>
             )}

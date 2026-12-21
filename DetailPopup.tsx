@@ -89,7 +89,6 @@ export default function DetailPopup({ state, char: c, layout, view, box, ...cb }
         />
       </div>
       {years && <div className="mt-3 text-[14px] font-medium uppercase">{years}</div>}
-      {c.condition === "Ослаблен" && <div className="mt-1 text-[13px] uppercase text-[#e6c27a]">Состояние: ослаблен</div>}
 
       <div className="mt-3 text-[16px] font-bold uppercase">Факты крови:</div>
       <div className="text-[13px] uppercase leading-snug">

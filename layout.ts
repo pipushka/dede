@@ -24,6 +24,8 @@ interface Block {
   gen: number;
   left: number;
   w: number;
+  h: number;
+  offsets: Record<string, { x: number; y: number }>;
 }
 
 class DSU {
@@ -146,12 +148,29 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
       const r = blockDsu.find(id);
       if (!blocksByRoot.has(r)) {
         const members = orderMembers(blockMembers.get(r)!);
-        blocksByRoot.set(r, {
-          members,
-          gen: gen.get(id)! - minGen,
-          left: 0,
-          w: members.length * NODE_W + (members.length - 1) * PARTNER_GAP,
-        });
+        const offsets: Record<string, { x: number; y: number }> = {};
+        let w = 0;
+        let h = NODE_H;
+        if (members.length <= 2) {
+          members.forEach((member, index) => {
+            offsets[member] = { x: index * (NODE_W + PARTNER_GAP), y: 0 };
+          });
+          w = members.length * NODE_W + (members.length - 1) * PARTNER_GAP;
+        } else {
+          // Один опорный персонаж слева, остальные партнёры — вертикальным списком справа.
+          const hub = [...members].sort(
+            (a, b) => (adj.get(b)?.length || 0) - (adj.get(a)?.length || 0) || order.get(a)! - order.get(b)!,
+          )[0];
+          const others = members.filter((member) => member !== hub);
+          offsets[hub] = { x: 0, y: 0 };
+          const stackStep = Math.round(NODE_H * 0.78);
+          others.forEach((member, index) => {
+            offsets[member] = { x: NODE_W + PARTNER_GAP, y: index * stackStep };
+          });
+          w = NODE_W * 2 + PARTNER_GAP;
+          h = NODE_H + Math.max(0, others.length - 1) * stackStep;
+        }
+        blocksByRoot.set(r, { members, gen: gen.get(id)! - minGen, left: 0, w, h, offsets });
       }
     });
     const blocks = Array.from(blocksByRoot.values());
@@ -160,12 +179,19 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     const rows: Block[][] = [];
     blocks.forEach((b) => (rows[b.gen] = rows[b.gen] || []).push(b));
     for (let r = 0; r < rows.length; r++) rows[r] = rows[r] || [];
+    const rowHeights = rows.map((row) => Math.max(NODE_H, ...row.map((b) => b.h)));
+    const rowTops: number[] = [];
+    let rowCursor = 0;
+    rowHeights.forEach((height, index) => {
+      rowTops[index] = rowCursor;
+      rowCursor += height + ROW_GAP;
+    });
     const minIdx = (b: Block) => Math.min(...b.members.map((m) => order.get(m)!));
     rows.forEach((row) => row.sort((a, b) => minIdx(a) - minIdx(b)));
 
     const personCx = (id: string) => {
       const b = blockOf.get(id)!;
-      return b.left + b.members.indexOf(id) * (NODE_W + PARTNER_GAP) + NODE_W / 2;
+      return b.left + b.offsets[id].x + NODE_W / 2;
     };
     const place = (row: Block[], desired: Map<Block, number>) => {
       row.sort((a, b) => desired.get(a)! - desired.get(b)! || a.left - b.left);
@@ -216,8 +242,9 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
     const pos: Record<string, { x: number; y: number }> = {};
     let maxRight = 0;
     blocks.forEach((b) => {
-      b.members.forEach((m, k) => {
-        pos[m] = { x: b.left - minLeft + k * (NODE_W + PARTNER_GAP), y: b.gen * ROW_H };
+      b.members.forEach((m) => {
+        const offset = b.offsets[m];
+        pos[m] = { x: b.left - minLeft + offset.x, y: rowTops[b.gen] + offset.y };
       });
       maxRight = Math.max(maxRight, b.left - minLeft + b.w);
     });
@@ -228,7 +255,7 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
       tally.set(si, (tally.get(si) || 0) + 1);
     });
     const sp = Array.from(tally.entries()).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
-    results.push({ pos, w: maxRight, h: R * ROW_H - ROW_GAP, sp, size: ids.length });
+    results.push({ pos, w: maxRight, h: rowHeights.reduce((sum, height) => sum + height, 0) + Math.max(0, R - 1) * ROW_GAP, sp, size: ids.length });
   });
 
   results.sort((a, b) => a.sp - b.sp || b.size - a.size);
