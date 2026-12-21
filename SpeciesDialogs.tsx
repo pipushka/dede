@@ -52,8 +52,12 @@ export function SpeciesDialog({
   onClose: () => void;
 }) {
   const [s, setS] = useState<Species>({ ...species, bloodFreq: { ...species.bloodFreq }, facts: species.facts.map((f) => ({ ...f })) });
+  const [racesText, setRacesText] = useState(() => species.races.join("\n"));
+  const [scentsText, setScentsText] = useState(() => species.scents.join("\n"));
   const set = (p: Partial<Species>) => setS((x) => ({ ...x, ...p }));
-  const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+  // Не преобразуем текст при каждом нажатии клавиши: иначе завершающий перенос строки
+  // сразу удаляется из controlled textarea и курсор перескакивает назад.
+  const lines = (v: string) => v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   const freqTotal = BLOOD_LEVELS.reduce((n, b) => n + (Number(s.bloodFreq[b]) || 0), 0);
   return (
     <Modal
@@ -68,7 +72,10 @@ export function SpeciesDialog({
             onClick={() => {
               if (confirm("Вернуть параметры вида к исходным (факты сохранятся)?")) {
                 const d = makeSpecies(index);
-                setS({ ...d, id: s.id, name: s.name, single: s.single, races: s.races, facts: s.facts });
+                setS({ ...d, id: s.id, name: s.name, single: s.single, races: lines(racesText), facts: s.facts });
+                // Поле рас сохраняется при сбросе остальных параметров вида.
+                // Оставляем его исходный текст, включая незавершённый перенос строки.
+                setScentsText(d.scents.join("\n"));
               }
             }}
           >
@@ -85,6 +92,8 @@ export function SpeciesDialog({
                   ...s,
                   name: s.name.trim() || "Без названия",
                   single: s.single.trim() || s.name.trim(),
+                  races: lines(racesText),
+                  scents: lines(scentsText),
                   facts: s.facts.filter((f) => f.text.trim()),
                 })
               }
@@ -110,7 +119,14 @@ export function SpeciesDialog({
           <input className="inp" type="color" value={normColor(s.bloodColor)} onChange={(e) => set({ bloodColor: e.target.value })} />
         </Field>
         <Field label="Расы внутри вида (каждая с новой строки)" className="sm:col-span-2">
-          <textarea className="inp" value={s.races.join("\n")} onChange={(e) => set({ races: lines(e.target.value) })} placeholder={"Криксперы\nАлкаалиты"} />
+          <textarea
+            className="inp"
+            rows={4}
+            value={racesText}
+            onChange={(e) => setRacesText(e.target.value)}
+            placeholder={"Криксперы\nАлкаалиты"}
+            spellCheck={false}
+          />
         </Field>
 
         <Section>Насыщенность крови — частоты в случайном потомке</Section>
@@ -148,7 +164,14 @@ export function SpeciesDialog({
           <input className="inp !p-0" type="range" min={0} max={100} value={s.raceMixChance} onChange={(e) => set({ raceMixChance: Number(e.target.value) })} />
         </Field>
         <Field label="Варианты запаха (с новой строки)">
-          <textarea className="inp" value={s.scents.join("\n")} onChange={(e) => set({ scents: lines(e.target.value) })} />
+          <textarea
+            className="inp"
+            rows={4}
+            value={scentsText}
+            onChange={(e) => setScentsText(e.target.value)}
+            placeholder={"Например, хвоя\nМокрый камень\nМеталл"}
+            spellCheck={false}
+          />
         </Field>
 
         <Section>Факты крови</Section>
