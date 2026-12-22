@@ -1,4 +1,4 @@
-import type { AppState, Character, Component, Species } from "./types";
+import type { AppState, BloodColorRange, Character, Component, Species } from "./types";
 
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -43,10 +43,10 @@ export function spectrumTones(hex: string): string[] {
   });
 }
 
-export function bloodColorForLevel(species: Species, blood: string): string {
-  const group = blood.replace(/[+-]$/, "") as "R" | "RE" | "E";
-  const base = normColor(species.bloodBaseColors?.[group], species.bloodColor);
-  const [r, g, b] = toRgb(base).map((v) => v / 255);
+type HslColor = { h: number; s: number; l: number };
+
+function hexToHsl(hex: string): HslColor {
+  const [r, g, b] = toRgb(hex).map((v) => v / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
   const delta = max - min;
   let h = 0;
@@ -56,17 +56,71 @@ export function bloodColorForLevel(species: Species, blood: string): string {
     else h = (r - g) / delta + 4;
     h *= 60;
   }
-  h = (h + 360) % 360;
   const l = (max + min) / 2;
   const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
-  // «+» — светлее и немного теплее, «−» — темнее и немного холоднее.
-  const lightness = clamp(l + (blood.endsWith("+") ? 0.13 : -0.13), 0.12, 0.9);
-  const hue = (h + (blood.endsWith("+") ? -3 : 5) + 360) % 360;
-  const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  return { h: (h + 360) % 360, s: saturation, l };
+}
+
+function hslToHex({ h, s, l }: HslColor): string {
+  const hue = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const m = lightness - c / 2;
+  const m = l - c / 2;
   const [rr, gg, bb] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
   return toHex([(rr + m) * 255, (gg + m) * 255, (bb + m) * 255]);
+}
+
+/**
+ * Получает цвет в произвольной точке спектра.
+ * forward проходит цветовой круг по возрастанию hue (например, жёлтый → зелёный → синий),
+ * backward — в обратную сторону (например, жёлтый → красный → фиолетовый → синий).
+ */
+export function colorAtBloodRange(range: BloodColorRange, position: number): string {
+  const t = clamp(Number(position) / 100, 0, 1);
+  const a = hexToHsl(normColor(range.start));
+  const b = hexToHsl(normColor(range.end));
+  // Для почти серых цветов берём hue второго цветного края, чтобы избежать случайного скачка оттенка.
+  const ah = a.s < 0.015 ? b.h : a.h;
+  const bh = b.s < 0.015 ? ah : b.h;
+  const forward = (bh - ah + 360) % 360;
+  const delta = range.direction === "backward" ? (forward === 0 ? 0 : forward - 360) : forward;
+  return hslToHex({
+    h: ah + delta * t,
+    s: a.s + (b.s - a.s) * t,
+    l: a.l + (b.l - a.l) * t,
+  });
+}
+
+export function bloodRangeGradient(range: BloodColorRange): string {
+  const stopCount = 9;
+  const stops = Array.from({ length: stopCount }, (_, i) => {
+    const position = (i / (stopCount - 1)) * 100;
+    return `${colorAtBloodRange(range, position)} ${position}%`;
+  });
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+}
+
+function legacyBloodColorForLevel(species: Species, blood: string): string {
+  const group = blood.replace(/[+-]$/, "") as "R" | "RE" | "E";
+  const base = normColor(species.bloodBaseColors?.[group], species.bloodColor);
+  const { h, s, l } = hexToHsl(base);
+  const isPlus = blood.endsWith("+");
+  return hslToHex({
+    h: h + (isPlus ? -3 : 5),
+    s,
+    l: clamp(l + (isPlus ? 0.13 : -0.13), 0.12, 0.9),
+  });
+}
+
+export function bloodColorForLevel(species: Species, blood: string): string {
+  const group = blood.replace(/[+-]$/, "") as "R" | "RE" | "E";
+  const range = species.bloodRanges?.[group];
+  if (range) {
+    const position = blood.endsWith("+") ? range.plusPosition : range.minusPosition;
+    return colorAtBloodRange(range, position);
+  }
+  // Совместимость со старыми сохранениями: до настройки нового спектра цвета остаются прежними.
+  return legacyBloodColorForLevel(species, blood);
 }
 
 export function textOn(hex: string) {

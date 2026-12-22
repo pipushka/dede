@@ -7,13 +7,26 @@ export interface Fact {
   chance: number; // шанс выпасть / передаться потомку, %
 }
 
+export type BloodGrade = "R" | "RE" | "E";
+export type SpectrumDirection = "forward" | "backward";
+
+/** Гибкий цветовой диапазон для одной градации крови. */
+export interface BloodColorRange {
+  start: string;
+  end: string;
+  direction: SpectrumDirection;
+  minusPosition: number; // положение насыщенности со знаком «−», 0..100
+  plusPosition: number; // положение насыщенности со знаком «+», 0..100
+}
+
 export interface Species {
   id: string;
   name: string; // во множественном числе — для списка
   single: string; // в единственном — над именем на древе
   color: string; // цвет строки в инструментарии
   bloodColor: string; // основной тон спектра крови вида
-  bloodBaseColors?: { R: string; RE: string; E: string }; // базовые цвета трёх градаций, +/- вычисляются автоматически
+  bloodBaseColors?: { R: string; RE: string; E: string }; // legacy: базовые цвета старого формата
+  bloodRanges?: Record<BloodGrade, BloodColorRange>; // независимые настраиваемые спектры R / RE / E
   races: string[];
   bloodFreq: Record<string, number>; // R+, R-, RE+, ...
   viscosityEnabled: boolean;
