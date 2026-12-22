@@ -38,6 +38,7 @@ export function deleteCharacter(s: AppState, id: string): AppState {
         ...c,
         parents: c.parents.filter((p) => p !== id),
         partners: c.partners.filter((p) => p !== id),
+        socialRelations: (c.socialRelations || []).filter((relation) => relation.characterId !== id),
       })),
   };
 }

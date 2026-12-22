@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { BLOOD_LEVELS } from "./data";
-import type { AppState, CharDraft, Component, Sentiment } from "./types";
-import { descendantsOf, fullName, normColor, plateBackground, primarySpeciesId, textOn, uid } from "./utils";
+import type { AppState, CharDraft, Component, Sentiment, SocialRelationType } from "./types";
+import { bloodColorForLevel, descendantsOf, fullName, normColor, plateBackground, primarySpeciesId, spectrumTones, textOn, uid } from "./utils";
 import { Field, NumberInput, Section } from "./ui";
 
 type Set = (patch: Partial<CharDraft>) => void;
@@ -106,6 +107,58 @@ export function RelationFields({
           ))}
         </select>
       </Field>
+      <Field label="Приёмные, сводные и социальные связи" className="sm:col-span-2">
+        <SocialRelationEditor d={d} set={set} state={state} selfId={selfId} />
+      </Field>
+    </div>
+  );
+}
+
+const SOCIAL_OPTIONS: { value: SocialRelationType; label: string }[] = [
+  { value: "adoptive-parent", label: "Приёмный родитель персонажа" },
+  { value: "adopted-child", label: "Приёмный ребёнок персонажа" },
+  { value: "step-parent", label: "Отчим / мачеха персонажа" },
+  { value: "step-child", label: "Пасынок / падчерица персонажа" },
+  { value: "guardian", label: "Опекун персонажа" },
+  { value: "ward", label: "Подопечный персонажа" },
+  { value: "godparent", label: "Крёстный / крёстная персонажа" },
+  { value: "godchild", label: "Крестник / крестница персонажа" },
+  { value: "milk-sibling", label: "Молочный брат / сестра" },
+  { value: "named-sibling", label: "Названый брат / сестра" },
+];
+
+function SocialRelationEditor({ d, set, state, selfId }: { d: CharDraft; set: Set; state: AppState; selfId?: string }) {
+  const [type, setType] = useState<SocialRelationType>("adoptive-parent");
+  const [targetId, setTargetId] = useState("");
+  const links = d.socialRelations || [];
+  const candidates = state.characters.filter((c) => c.id !== selfId && !links.some((r) => r.characterId === c.id && r.type === type));
+  const label = (id: string, relationType: SocialRelationType) => {
+    const who = state.characters.find((c) => c.id === id);
+    return `${who ? fullName(who) : id} — ${SOCIAL_OPTIONS.find((x) => x.value === relationType)?.label || "связь"}`;
+  };
+  return (
+    <div className="space-y-2">
+      {links.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {links.map((link, index) => (
+            <span key={`${link.characterId}-${link.type}-${index}`} className="flex items-center gap-1 border border-[#6a6a6a] bg-[#3a3a3a] px-2 py-1 text-[11px] uppercase">
+              {label(link.characterId, link.type)}
+              <button className="text-[#ff9b97]" type="button" onClick={() => set({ socialRelations: links.filter((_, i) => i !== index) })}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+        <select className="inp" value={type} onChange={(e) => setType(e.target.value as SocialRelationType)}>
+          {SOCIAL_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        <select className="inp" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+          <option value="">Выберите персонажа…</option>
+          {candidates.map((c) => <option key={c.id} value={c.id}>{fullName(c)}</option>)}
+        </select>
+        <button className="btn btn-sm" type="button" disabled={!targetId} onClick={() => { set({ socialRelations: [...links, { characterId: targetId, type }] }); setTargetId(""); }}>＋ Добавить</button>
+      </div>
+      <div className="text-[11px] leading-snug text-[#8d8a89]">Эти связи отображаются в карточках как социальные или некровные. Они не участвуют в расчёте инбридинга.</div>
     </div>
   );
 }
@@ -175,6 +228,14 @@ export function StatsFields({ d, set, state }: { d: CharDraft; set: Set; state: 
       <Section>Цвет крови</Section>
       <Field label="Основной цвет">
         <input className="inp" type="color" value={normColor(d.color)} onChange={(e) => set({ color: e.target.value })} />
+      </Field>
+      <Field label={`Спектр градации ${d.blood} · выбрать оттенок`}>
+        <div className="flex flex-wrap gap-1.5">
+          {spectrumTones(bloodColorForLevel(mainSp, d.blood)).map((tone) => (
+            <button key={tone} type="button" className="h-6 w-6 border border-white/40" title={tone} style={{ background: tone, outline: d.color.toLowerCase() === tone.toLowerCase() ? "2px solid white" : "none", outlineOffset: 1 }} onClick={() => set({ color: tone, color2: d.gradient ? d.color2 : tone })} />
+          ))}
+        </div>
+        <button type="button" className="mt-1 text-[10px] uppercase text-[#d9aaa6] hover:text-white" onClick={() => set({ color: bloodColorForLevel(mainSp, d.blood), color2: bloodColorForLevel(mainSp, d.blood) })}>Применить базовый цвет градации {d.blood}</button>
       </Field>
       <Field label="Второй цвет (для градиента)">
         <input className="inp" type="color" value={normColor(d.color2, d.color)} onChange={(e) => set({ color2: e.target.value })} />
@@ -264,8 +325,8 @@ export function emptyDraft(state: AppState, speciesId?: string): CharDraft {
     surname: "",
     comp: [{ speciesId: sp.id, race: sp.races[0] || "", percent: 100 }],
     blood: "RE+",
-    color: sp.bloodColor,
-    color2: sp.bloodColor,
+    color: bloodColorForLevel(sp, "RE+"),
+    color2: bloodColorForLevel(sp, "RE+"),
     gradient: false,
     viscosity: sp.viscosity,
     toxicity: sp.toxicity,
@@ -274,6 +335,7 @@ export function emptyDraft(state: AppState, speciesId?: string): CharDraft {
     condition: "Здоров",
     parents: [],
     partners: [],
+    socialRelations: [],
     notes: "",
     geneticNote: "",
   };

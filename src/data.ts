@@ -30,6 +30,7 @@ export function makeSpecies(i: number): Species {
     single: p?.single ?? `Вид ${n}`,
     color: LABEL_COLORS[i % LABEL_COLORS.length],
     bloodColor: "#ff6f69",
+    bloodBaseColors: { R: "#ff6f69", RE: "#ff6f69", E: "#ff6f69" },
     races: p?.races ?? [],
     bloodFreq: { "R+": 20, "R-": 10, "RE+": 25, "RE-": 15, "E+": 20, "E-": 10 },
     viscosityEnabled: true,

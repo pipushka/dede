@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { LABEL_H, NODE_H, NODE_W, PLATE_H, type Layout } from "./layout";
 import type { AppState, Character } from "./types";
-import { clamp, fullName, lineageOf, plateBackground, speciesLabel, textOn } from "./utils";
+import { clamp, fullName, plateBackground, speciesLabel, textOn } from "./utils";
+import { kinshipNetworkIds } from "./kinship";
 
 export interface View {
   x: number;
@@ -61,18 +62,11 @@ const TreeContent = memo(function TreeContent({ chars, state, layout, s, selecte
     });
   });
 
-  // Пары родителей не получают отдельный знак партнёрства поверх генетической связи.
-  const coParentKeys = new Set<string>();
-  chars.forEach((child) => {
-    const parents = Array.from(new Set((child.parents || []).filter((id) => id !== child.id && Boolean(layout.pos[id])))).slice(0, 2).sort();
-    if (parents.length === 2) coParentKeys.add(parents.join("|"));
-  });
-
   // Партнёрские связи: в одном ряду — короткая прямая; между рядами —
   // прямоугольная трасса с одним горизонтальным участком, без плавных дуг.
   layout.partnerPairs.forEach(([a, b]) => {
     const pairKey = [a, b].sort().join("|");
-    if (groupedPairKeys.has(pairKey) || coParentKeys.has(pairKey)) return;
+    if (groupedPairKeys.has(pairKey)) return;
     const pa = layout.pos[a], pb = layout.pos[b];
     if (!pa || !pb) return;
     const opacity = edgeOpacity([a, b]);
@@ -242,7 +236,7 @@ export default function TreeCanvas({ state, layout, view, setView, selectedId, s
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number; moved: boolean; node: string | null } | null>(null);
 
   const lineage = useMemo(
-    () => (selectedId && state.characters.some((character) => character.id === selectedId) ? lineageOf(state.characters, selectedId) : null),
+    () => (selectedId && state.characters.some((character) => character.id === selectedId) ? kinshipNetworkIds(state.characters, selectedId) : null),
     [state.characters, selectedId],
   );
   const matches = useMemo(() => {

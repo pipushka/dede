@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { LABEL_H, NODE_W, type Layout } from "./layout";
 import type { AppState, Character } from "./types";
 import { compText, fullName, normColor, speciesLabel } from "./utils";
+import { getInbreedingReport, getRelativeGroups } from "./kinship";
 import type { View } from "./TreeCanvas";
 
 interface Props {
@@ -40,27 +41,13 @@ export default function DetailPopup({ state, char: c, layout, view, box, ...cb }
   if (left + w > box.w - 12) left = clamp(box.w - w - 12, 12, box.w);
   const top = clamp(ny - h + 70, 12, Math.max(12, box.h - h - 12));
 
-  const byId = (id: string) => state.characters.find((x) => x.id === id);
-  const parents = c.parents.map(byId).filter(Boolean) as Character[];
-  const partners = c.partners.map(byId).filter(Boolean) as Character[];
-  const children = state.characters.filter((x) => x.parents.includes(c.id));
+  const relativeGroups = getRelativeGroups(state.characters, c.id);
+  const relativeCount = relativeGroups.reduce((total, group) => total + group.entries.length, 0);
+  const inbreeding = getInbreedingReport(state.characters, c);
   const years =
     c.birthYear != null || c.deathYear != null
       ? `${c.birthYear ?? "?"} Г – ${c.deathYear != null ? c.deathYear + " Г" : "НАСТОЯЩЕЕ ВРЕМЯ"}`
       : "";
-  const Links = ({ list }: { list: Character[] }) => (
-    <>
-      {list.map((x, i) => (
-        <span key={x.id}>
-          {i > 0 && ", "}
-          <button className="underline decoration-[#777] underline-offset-2 hover:text-[#ff9b97]" onClick={() => cb.onJump(x.id)}>
-            {fullName(x)}
-          </button>
-        </span>
-      ))}
-    </>
-  );
-
   return (
     <div
       ref={ref}
@@ -114,25 +101,57 @@ export default function DetailPopup({ state, char: c, layout, view, box, ...cb }
         <div>Запах: {c.scent || "—"}</div>
       </div>
 
-      {(parents.length > 0 || partners.length > 0 || children.length > 0) && (
-        <div className="mt-3 space-y-0.5 text-[13px] uppercase leading-snug">
-          {parents.length > 0 && (
-            <div>
-              <span className="text-[#999]">Родители:</span> <Links list={parents} />
+      <div className="mt-4 border-t border-[#454545] pt-3">
+        <div className="mb-2 text-[16px] font-bold uppercase">Родственное смешение</div>
+        {!inbreeding.available ? (
+          <div className="text-[12px] leading-snug text-[#a9a5a4]">
+            Для расчёта нужны два указанных родителя. Отсутствующие или неизвестные ветви не считаются доказательством отсутствия родства.
+          </div>
+        ) : (
+          <div className="space-y-1 text-[12px] uppercase leading-snug">
+            <div>Родство родителей: <b>{inbreeding.relationshipPercent.toFixed(2)}%</b></div>
+            <div>Инбридинговый коэффициент потомка: <b>{inbreeding.inbreedingPercent.toFixed(2)}%</b></div>
+            <div>Новая кровь: <b className="text-[#a6e3bd]">{inbreeding.newBloodPercent.toFixed(2)}%</b></div>
+            <div className="mt-1 border-l-2 pl-2" style={{ borderColor: inbreeding.severity === "critical" ? "#ff7770" : inbreeding.severity === "high" ? "#e6a36f" : inbreeding.severity === "moderate" ? "#e6c27a" : inbreeding.severity === "low" ? "#a7c7a8" : "#777" }}>
+              Дебафф инцеста: <b>{inbreeding.severityLabel}</b> · {inbreeding.inbreedingPercent.toFixed(2)}%
             </div>
-          )}
-          {partners.length > 0 && (
-            <div>
-              <span className="text-[#999]">Партнёры:</span> <Links list={partners} />
-            </div>
-          )}
-          {children.length > 0 && (
-            <div>
-              <span className="text-[#999]">Потомки:</span> <Links list={children} />
-            </div>
-          )}
-        </div>
-      )}
+            {inbreeding.commonAncestors.length > 0 && (
+              <div className="pt-1 text-[#a9a5a4]">
+                Общие предки родителей: {inbreeding.commonAncestors.map((ancestor, i) => (
+                  <span key={ancestor.id}>
+                    {i > 0 ? ", " : ""}
+                    <button className="underline decoration-[#777] underline-offset-2 hover:text-[#ff9b97]" onClick={() => cb.onJump(ancestor.id)}>{fullName(ancestor)}</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {inbreeding.commonAncestors.length === 0 && <div className="text-[#8fbd9e]">Общие известные предки не обнаружены.</div>}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 border-t border-[#454545] pt-3">
+        <div className="mb-2 text-[16px] font-bold uppercase">Родственники ({relativeCount})</div>
+        {relativeGroups.length ? (
+          <div className="space-y-3">
+            {relativeGroups.map((group) => (
+              <div key={group.key}>
+                <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#aaa]">{group.title} · {group.entries.length}</div>
+                <div className="space-y-1 text-[12px] uppercase leading-snug">
+                  {group.entries.map((entry) => (
+                    <div key={entry.character.id} className="flex flex-wrap items-baseline gap-x-1">
+                      <button className="text-left underline decoration-[#777] underline-offset-2 hover:text-[#ff9b97]" onClick={() => cb.onJump(entry.character.id)}>{fullName(entry.character)}</button>
+                      <span className="text-[#8f8b8a]">— {entry.labels.join("; ")}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-[12px] text-[#888]">Связанные персонажи пока не указаны.</div>
+        )}
+      </div>
       {c.notes && <div className="mt-3 whitespace-pre-wrap text-[13px] leading-snug text-[#cfcac9]">{c.notes}</div>}
 
       <div className="mt-5 flex flex-wrap justify-center gap-x-3 gap-y-1 text-[15px] font-bold uppercase">

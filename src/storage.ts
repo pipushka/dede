@@ -11,6 +11,9 @@ function fixSpecies(raw: any[]): Species[] {
       ...d,
       ...r,
       bloodFreq: { ...d.bloodFreq, ...(r.bloodFreq || {}) },
+      bloodBaseColors: r.bloodBaseColors
+        ? { ...d.bloodBaseColors, ...r.bloodBaseColors }
+        : { R: r.bloodColor || d.bloodColor, RE: r.bloodColor || d.bloodColor, E: r.bloodColor || d.bloodColor },
       races: Array.isArray(r.races) ? r.races : d.races,
       scents: Array.isArray(r.scents) && r.scents.length ? r.scents : d.scents,
       facts: Array.isArray(r.facts) ? r.facts : [],
@@ -64,6 +67,7 @@ function migrateV1(v: any): AppState {
       condition: c.condition === "Ослаблен" ? "Ослаблен" : "Здоров",
       parents: c.parents || [],
       partners: [],
+      socialRelations: [],
       notes: c.notes || "",
       geneticNote: c.geneticNote || "",
     };

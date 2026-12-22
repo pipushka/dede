@@ -19,6 +19,56 @@ export function blend(a: string, b: string, t = 0.5) {
 export function jitterColor(hex: string, amount = 14) {
   return toHex(toRgb(hex).map((v) => v + rnd(-amount, amount)));
 }
+
+export function spectrumTones(hex: string): string[] {
+  const [r, g, b] = toRgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  let h = 0;
+  if (delta) {
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    h *= 60;
+  }
+  h = (h + 360) % 360;
+  const l = (max + min) / 2;
+  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  return [0.18, 0.25, 0.32, 0.40, 0.48, 0.56, 0.64, 0.73, 0.82].map((lightness) => {
+    const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = lightness - c / 2;
+    const [rr, gg, bb] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return toHex([(rr + m) * 255, (gg + m) * 255, (bb + m) * 255]);
+  });
+}
+
+export function bloodColorForLevel(species: Species, blood: string): string {
+  const group = blood.replace(/[+-]$/, "") as "R" | "RE" | "E";
+  const base = normColor(species.bloodBaseColors?.[group], species.bloodColor);
+  const [r, g, b] = toRgb(base).map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  let h = 0;
+  if (delta) {
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    h *= 60;
+  }
+  h = (h + 360) % 360;
+  const l = (max + min) / 2;
+  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  // «+» — светлее и немного теплее, «−» — темнее и немного холоднее.
+  const lightness = clamp(l + (blood.endsWith("+") ? 0.13 : -0.13), 0.12, 0.9);
+  const hue = (h + (blood.endsWith("+") ? -3 : 5) + 360) % 360;
+  const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lightness - c / 2;
+  const [rr, gg, bb] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  return toHex([(rr + m) * 255, (gg + m) * 255, (bb + m) * 255]);
+}
+
 export function textOn(hex: string) {
   const [r, g, b] = toRgb(hex);
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#241c1d" : "#fff6f4";
@@ -170,6 +220,9 @@ export function sanitizeState(s: AppState): AppState {
     c.parents = (c.parents || []).filter((p) => ids.has(p) && p !== c.id).slice(0, 2);
     c.partners = (c.partners || []).filter((p) => ids.has(p) && p !== c.id);
     c.facts = c.facts || [];
+    c.socialRelations = Array.isArray(c.socialRelations)
+      ? c.socialRelations.filter((r) => r && ids.has(r.characterId) && r.characterId !== c.id)
+      : [];
     c.comp = c.comp?.length ? c.comp : [];
   });
   return s;

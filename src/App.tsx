@@ -128,7 +128,7 @@ export default function App() {
 
   const jump = (id: string) => {
     setSelectedId(id);
-    setPopupId(null);
+    setPopupId(id);
     centerOn(id);
   };
 

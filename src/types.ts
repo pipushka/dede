@@ -12,7 +12,8 @@ export interface Species {
   name: string; // во множественном числе — для списка
   single: string; // в единственном — над именем на древе
   color: string; // цвет строки в инструментарии
-  bloodColor: string; // базовый цвет крови вида
+  bloodColor: string; // основной тон спектра крови вида
+  bloodBaseColors?: { R: string; RE: string; E: string }; // базовые цвета трёх градаций, +/- вычисляются автоматически
   races: string[];
   bloodFreq: Record<string, number>; // R+, R-, RE+, ...
   viscosityEnabled: boolean;
@@ -42,6 +43,23 @@ export interface Component {
   percent: number;
 }
 
+export type SocialRelationType =
+  | "adoptive-parent"
+  | "adopted-child"
+  | "step-parent"
+  | "step-child"
+  | "guardian"
+  | "ward"
+  | "godparent"
+  | "godchild"
+  | "milk-sibling"
+  | "named-sibling";
+
+export interface SocialRelation {
+  characterId: string;
+  type: SocialRelationType;
+}
+
 export interface CharFact {
   id: string;
   text: string;
@@ -65,6 +83,7 @@ export interface Character {
   condition: "Здоров" | "Ослаблен";
   parents: string[];
   partners: string[];
+  socialRelations?: SocialRelation[];
   birthYear?: number;
   deathYear?: number;
   notes: string;

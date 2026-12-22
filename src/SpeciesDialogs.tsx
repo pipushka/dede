@@ -2,7 +2,7 @@ import { useState } from "react";
 import { BLOOD_LEVELS, makeSpecies } from "./data";
 import { getPairRule } from "./genetics";
 import type { AppState, Fact, PairRule, Sentiment, Species } from "./types";
-import { clamp, normColor, pairKey, uid } from "./utils";
+import { bloodColorForLevel, clamp, normColor, pairKey, spectrumTones, uid } from "./utils";
 import { Field, Modal, NumberInput, Section } from "./ui";
 
 function FactRows({ facts, onChange, hint }: { facts: Fact[]; onChange: (f: Fact[]) => void; hint: string }) {
@@ -59,6 +59,15 @@ export function SpeciesDialog({
   // сразу удаляется из controlled textarea и курсор перескакивает назад.
   const lines = (v: string) => v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   const freqTotal = BLOOD_LEVELS.reduce((n, b) => n + (Number(s.bloodFreq[b]) || 0), 0);
+  const baseColors = {
+    R: normColor(s.bloodBaseColors?.R, s.bloodColor),
+    RE: normColor(s.bloodBaseColors?.RE, s.bloodColor),
+    E: normColor(s.bloodBaseColors?.E, s.bloodColor),
+  };
+  const palette = spectrumTones(s.bloodColor);
+  const setBaseColor = (key: "R" | "RE" | "E", color: string) => set({ bloodBaseColors: { ...baseColors, [key]: color } });
+  const setSpectrumColor = (color: string) => set({ bloodColor: color, bloodBaseColors: { R: color, RE: color, E: color } });
+  const speciesWithBases = { ...s, bloodBaseColors: baseColors };
   return (
     <Modal
       wide
@@ -115,9 +124,36 @@ export function SpeciesDialog({
         <Field label="Цвет строки в списке">
           <input className="inp" type="color" value={normColor(s.color)} onChange={(e) => set({ color: e.target.value })} />
         </Field>
-        <Field label="Базовый цвет крови вида">
-          <input className="inp" type="color" value={normColor(s.bloodColor)} onChange={(e) => set({ bloodColor: e.target.value })} />
+        <Field label="Основной тон спектра крови">
+          <input className="inp" type="color" value={normColor(s.bloodColor)} onChange={(e) => setSpectrumColor(e.target.value)} />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {palette.map((tone) => (
+              <button key={tone} type="button" title={tone} className="h-6 flex-1 min-w-[22px] border border-white/30" style={{ background: tone, outline: s.bloodColor.toLowerCase() === tone.toLowerCase() ? "2px solid white" : "none", outlineOffset: 1 }} onClick={() => setSpectrumColor(tone)} />
+            ))}
+          </div>
+          <div className="mt-1 text-[10px] leading-snug text-[#8d8a89]">Палитра одного выбранного спектра: от тёмного оттенка к светлому. Три базовые градации ниже можно настраивать отдельно.</div>
         </Field>
+        <div className="sm:col-span-2 border border-[#5b5b5b] bg-[#2b2b2b] p-3">
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[#d6a3a0]">Базовые цвета градаций · знак «+» осветляет, «−» затемняет</div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {(["R", "RE", "E"] as const).map((grade) => (
+              <div key={grade} className="space-y-2">
+                <div className="text-[12px] font-bold uppercase">{grade}</div>
+                <input className="inp" type="color" value={baseColors[grade]} onChange={(e) => setBaseColor(grade, e.target.value)} />
+                <div className="flex flex-wrap gap-1">
+                  {palette.map((tone) => (
+                    <button key={tone} type="button" className="h-5 w-5 border border-white/25" title={`Выбрать ${tone}`} style={{ background: tone, outline: baseColors[grade].toLowerCase() === tone.toLowerCase() ? "2px solid white" : "none", outlineOffset: 1 }} onClick={() => setBaseColor(grade, tone)} />
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1 text-[10px] uppercase">
+                  <div className="border border-white/20 p-1"><span className="mb-1 block">{grade}−</span><div className="h-5" style={{ background: bloodColorForLevel(speciesWithBases, `${grade}-`) }} /></div>
+                  <div className="border border-white/20 p-1"><span className="mb-1 block">{grade}+</span><div className="h-5" style={{ background: bloodColorForLevel(speciesWithBases, `${grade}+`) }} /></div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 text-[10px] leading-snug text-[#8d8a89]">Выбранный цвет — средняя точка градации. «+» автоматически сдвигает оттенок к более светлому, «−» — к более тёмному. Индивидуальный цвет персонажа можно дополнительно изменить в его карточке.</div>
+        </div>
         <Field label="Расы внутри вида (каждая с новой строки)" className="sm:col-span-2">
           <textarea
             className="inp"
