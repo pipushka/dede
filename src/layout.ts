@@ -7,7 +7,7 @@ export const PLATE_H = 34;
 export const NODE_H = LABEL_H + PLATE_H;
 
 /** Если разница между годами рождения меньше этого числа лет — персонажи стоят в одном ряду. */
-export const SAME_ROW_YEAR_GAP = 10;
+export const SAME_ROW_YEAR_GAP = 25;
 
 const ROW_GAP = 42;
 const BLOCK_GAP = 24;
@@ -127,7 +127,7 @@ export function computeLayout(chars: Character[], species: Species[]): Layout {
   // Год рождения — единственный источник ряда, когда он указан.
   // Годы рождения объединяются в общий ряд, если разница между соседними
   // годами меньше SAME_ROW_YEAR_GAP лет: никто не опускается ниже из-за
-  // небольшой разницы. Новый ряд начинается только при разрыве >= 10 лет.
+  // небольшой разницы. Новый ряд начинается только при разрыве >= SAME_ROW_YEAR_GAP лет.
   const generation = new Map<string, number>();
   const knownYears = Array.from(new Set(
     chars

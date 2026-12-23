@@ -1,7 +1,7 @@
 import type { Character, SocialRelation } from "./types";
 import { fullName } from "./utils";
 
-export type RelativeGroupKey = "partners" | "direct" | "collateral" | "affinity" | "social";
+export type RelativeGroupKey = "partners" | "parents" | "children" | "siblings" | "direct" | "collateral" | "affinity" | "social";
 export interface RelativeEntry {
   character: Character;
   labels: string[];
@@ -16,9 +16,12 @@ export interface RelativeGroup {
 
 const GROUP_TITLES: Record<RelativeGroupKey, string> = {
   partners: "Партнёры",
-  direct: "Кровное родство · прямая линия",
-  collateral: "Кровное родство · боковые ветви",
-  affinity: "Свойственники · родство через партнёров",
+  parents: "Родители",
+  children: "Дети",
+  siblings: "Братья и сёстры",
+  direct: "Другие прямые родственники",
+  collateral: "Остальные кровные родственники · боковые ветви",
+  affinity: "Свойственники кровных сиблингов",
   social: "Приёмное, сводное и социальное родство",
 };
 
@@ -70,7 +73,7 @@ export function ancestorDistances(characters: Character[], id: string): Map<stri
   return result;
 }
 
-function ordinalCousin(degree: number) {
+function cousinPrefix(degree: number) {
   const names: Record<number, string> = {
     1: "двоюродный",
     2: "троюродный",
@@ -133,13 +136,45 @@ function bloodRelationshipFromMaps(
           ? "брат / сестра по общему известному родителю"
           : "боковой кровный родственник";
   } else if (best.b === 1 && best.a >= 2) {
-    label = best.a === 2 ? "дядя / тётя" : best.a === 3 ? "двоюродный дядя / тётя" : `боковой родственник старшего поколения (${generationWord(best.a - 1)})`;
+    // Родственник находится в старшей боковой ветви выбранного персонажа.
+    if (best.a === 2) label = "дядя / тётя";
+    else {
+      const prefix = cousinPrefix(best.a - 2);
+      const feminine = prefix.replace(/ый$/, "ая");
+      if (best.a === 3) label = `${prefix} дедушка / ${feminine} бабушка`;
+      else if (best.a === 4) label = `${prefix} прадед / ${feminine} прабабушка`;
+      else label = `${prefix} предок боковой линии (${generationWord(best.a - 1)} выше)`;
+    }
   } else if (best.a === 1 && best.b >= 2) {
-    label = best.b === 2 ? "племянник / племянница" : best.b === 3 ? "двоюродный племянник / племянница" : `боковой родственник младшего поколения (${generationWord(best.b - 1)})`;
+    // Родственник находится в младшей боковой ветви выбранного персонажа.
+    if (best.b === 2) label = "племянник / племянница";
+    else {
+      const prefix = cousinPrefix(best.b - 2);
+      const feminine = prefix.replace(/ый$/, "ая");
+      if (best.b === 3) label = `${prefix} племянник / ${feminine} племянница`;
+      else if (best.b === 4) label = `${prefix} внучатый племянник / ${feminine} внучатая племянница`;
+      else label = `${prefix} потомок боковой линии (${generationWord(best.b - 1)} ниже)`;
+    }
   } else {
     const degree = Math.max(1, Math.min(best.a, best.b) - 1);
-    label = `${ordinalCousin(degree)} родственник`;
-    if (best.a !== best.b) label += ` · разница поколений ${Math.abs(best.a - best.b)}`;
+    const prefix = cousinPrefix(degree);
+    const generationGap = Math.abs(best.a - best.b);
+    const femininePrefix = prefix.replace(/ый$/, "ая");
+    if (generationGap === 0) {
+      label = `${prefix} брат / ${femininePrefix} сестра`;
+    } else if (generationGap === 1) {
+      label = best.a > best.b
+        ? `${prefix} дядя / ${prefix.replace(/ый$/, "ая")} тётя`
+        : `${prefix} племянник / ${prefix.replace(/ый$/, "ая")} племянница`;
+    } else if (generationGap === 2) {
+      label = best.a > best.b
+        ? `${prefix} дедушка / ${prefix.replace(/ый$/, "ая")} бабушка`
+        : `${prefix} внучатый племянник / ${prefix.replace(/ый$/, "ая")} внучатая племянница`;
+    } else {
+      label = best.a > best.b
+        ? `${prefix} боковой родственник старшего поколения (${generationGap} поколения выше)`
+        : `${prefix} боковой родственник младшего поколения (${generationGap} поколения ниже)`;
+    }
   }
   return { label, commonAncestorIds, distanceFromSubject: best.a, distanceFromRelative: best.b };
 }
@@ -185,7 +220,7 @@ function socialLabelFor(type: SocialRelation["type"]) {
   return SOCIAL_LABELS[type] || "социальная связь";
 }
 
-/** Полный список известных отношений: кровь, партнёрство, свойство и вручную отмеченные социальные связи. */
+/** Полный список известных отношений с приоритетными группами кровных и социальных связей. */
 export function getRelativeGroups(characters: Character[], subjectId: string): RelativeGroup[] {
   const subject = characters.find((c) => c.id === subjectId);
   if (!subject) return [];
@@ -207,14 +242,23 @@ export function getRelativeGroups(characters: Character[], subjectId: string): R
     .map((c) => ({ character: c, relation: relation(subjectId, c.id) }))
     .filter((x): x is { character: Character; relation: BloodRelationship } => Boolean(x.relation));
 
+  // Приоритет первых четырёх категорий фиксирован: партнёры, родители,
+  // дети, кровные сиблинги. Остальные кровные связи идут отдельными группами.
   subjectPartners.forEach((partner) => addEntry(entries, partner, "partners", "партнёр", false));
 
   bloodRelatives.forEach(({ character, relation }) => {
-    const direct = relation.distanceFromSubject === 0 || relation.distanceFromRelative === 0;
-    addEntry(entries, character, direct ? "direct" : "collateral", relation.label, true);
+    const { distanceFromSubject: a, distanceFromRelative: b } = relation;
+    let group: RelativeGroupKey;
+    if (a === 1 && b === 0) group = "parents";
+    else if (a === 0 && b === 1) group = "children";
+    else if (a === 1 && b === 1) group = "siblings";
+    else if (a === 0 || b === 0) group = "direct";
+    else group = "collateral";
+    addEntry(entries, character, group, relation.label, true);
   });
 
-  // Сводные сиблинги: родители персонажей состоят в партнёрстве, но общего родителя у детей нет.
+  // Сводные сиблинги остаются некровными и поэтому не попадают в раздел
+  // кровных братьев/сестёр и не запускают подсветку свойственников.
   const subjectParents = parentsOf(subject, map);
   characters.forEach((other) => {
     if (other.id === subjectId || entries.has(other.id)) return;
@@ -225,24 +269,17 @@ export function getRelativeGroups(characters: Character[], subjectId: string): R
     if (stepLinked) addEntry(entries, other, "social", "сводный брат / сводная сестра", false);
   });
 
-  // Свойство: кровные родственники партнёров (свёкор, свекровь, зять и более дальние связи).
-  subjectPartners.forEach((partner) => {
-    characters.forEach((other) => {
-      if (other.id === subjectId || subjectPartners.some((p) => p.id === other.id)) return;
-      const partnerRelation = relation(partner.id, other.id);
-      if (!partnerRelation) return;
-      const label = partnerRelation.label === "родитель" ? "родитель партнёра" : `${partnerRelation.label} партнёра`;
-      addEntry(entries, other, "affinity", `${label} (${fullName(partner)})`, false);
+  // Свойственниками считаются только партнёры кровных сиблингов выбранного
+  // персонажа. Родственники партнёров и партнёры дальних родственников
+  // не подсвечиваются как часть его семейной сети.
+  bloodRelatives
+    .filter(({ relation }) => relation.distanceFromSubject === 1 && relation.distanceFromRelative === 1)
+    .forEach(({ character: sibling }) => {
+      partnersOf(characters, sibling.id).forEach((partner) => {
+        if (partner.id === subjectId || subjectPartners.some((p) => p.id === partner.id)) return;
+        addEntry(entries, partner, "affinity", `партнёр кровного сиблинга (${fullName(sibling)})`, false);
+      });
     });
-  });
-
-  // Партнёры кровных родственников — свойственники выбранного персонажа.
-  bloodRelatives.forEach(({ character: relative, relation }) => {
-    partnersOf(characters, relative.id).forEach((partner) => {
-      if (partner.id === subjectId || subjectPartners.some((p) => p.id === partner.id)) return;
-      addEntry(entries, partner, "affinity", `партнёр: ${relation.label} (${fullName(relative)})`, false);
-    });
-  });
 
   // Явно отмеченные социальные / юридические отношения и обратные связи.
   (subject.socialRelations || []).forEach((link) => {
@@ -255,7 +292,7 @@ export function getRelativeGroups(characters: Character[], subjectId: string): R
     });
   });
 
-  const order: RelativeGroupKey[] = ["partners", "direct", "collateral", "affinity", "social"];
+  const order: RelativeGroupKey[] = ["partners", "parents", "children", "siblings", "direct", "collateral", "affinity", "social"];
   return order
     .map((key) => ({
       key,
@@ -267,7 +304,7 @@ export function getRelativeGroups(characters: Character[], subjectId: string): R
     .filter((group) => group.entries.length > 0);
 }
 
-/** Множество узлов для подсветки: все кровные родственники, партнёры и семейные связи партнёров. */
+/** Множество узлов для подсветки: кровные родственники, партнёры и только свойственники кровных сиблингов. */
 export function kinshipNetworkIds(characters: Character[], subjectId: string): Set<string> {
   const ids = new Set<string>([subjectId]);
   getRelativeGroups(characters, subjectId).forEach((group) => group.entries.forEach((entry) => ids.add(entry.character.id)));
